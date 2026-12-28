@@ -22,14 +22,17 @@ namespace MusafirEx.GS37
         static readonly Color Secondary = new Color32(204, 220, 236, 255);
 
         GS37SensorManager manager;
+        GS37StepCounter stepCounter;
         GS37DeviceInfo device;
         GameObject canvasObject, ownedEventSystem;
-        readonly RectTransform[] pages = new RectTransform[3];
-        readonly ScrollRect[] scrolls = new ScrollRect[3];
-        readonly Button[] tabs = new Button[3];
+        readonly RectTransform[] pages = new RectTransform[4];
+        readonly ScrollRect[] scrolls = new ScrollRect[4];
+        readonly Button[] tabs = new Button[4];
         TMP_Text statusText, deviceTitle, deviceDetails, batteryText;
         TMP_Text sensorIndex, sensorTitle, sensorDetails, permissionText, liveValue, liveDetails;
         TMP_Text actionLabel, includeLabel, pathLabel;
+        TMP_Text stepValue, stepDetails, stepActionLabel, thresholdLabel;
+        Button stepAction;
         Button previous, next, sensorAction;
         int page, selected;
         bool includeSamples;
@@ -39,6 +42,8 @@ namespace MusafirEx.GS37
         void Start()
         {
             manager = GetComponent<GS37SensorManager>();
+            stepCounter = GetComponent<GS37StepCounter>();
+            if (stepCounter == null) stepCounter = gameObject.AddComponent<GS37StepCounter>();
             Application.targetFrameRate = 30;
 
             if (fontAsset == null)
@@ -63,6 +68,7 @@ namespace MusafirEx.GS37
 
         void OnDisable()
         {
+            if (stepCounter != null) stepCounter.StopCounting();
             if (manager != null) manager.StopAll();
             if (canvasObject != null) canvasObject.SetActive(false);
         }
@@ -79,6 +85,7 @@ namespace MusafirEx.GS37
             nextRefresh = Time.unscaledTime + 0.2f;
             if (page == 0) UpdateBattery();
             else if (page == 1) UpdateSensor();
+            else if (page == 2) UpdateActivity();
         }
 
         void EnsureEventSystem()
@@ -128,9 +135,15 @@ namespace MusafirEx.GS37
 
             Label(root, "GS37 Diagnostics", 23, true, Foreground, 30);
             var nav = Row(root, "Navigation", 42);
-            tabs[0] = MakeButton(nav, "Device", () => ShowPage(0), out _, 42);
-            tabs[1] = MakeButton(nav, "Sensors", () => ShowPage(1), out _, 42);
-            tabs[2] = MakeButton(nav, "Report", () => ShowPage(2), out _, 42);
+            tabs[0] = MakeButton(nav, "Device", () => ShowPage(0), out var deviceTab, 42);
+            tabs[1] = MakeButton(nav, "Sensors", () => ShowPage(1), out var sensorTab, 42);
+            tabs[2] = MakeButton(nav, "Activity", () => ShowPage(2), out var activityTab, 42);
+            tabs[3] = MakeButton(nav, "Report", () => ShowPage(3), out var reportTab, 42);
+            foreach (var tabLabel in new[] { deviceTab, sensorTab, activityTab, reportTab })
+            {
+                tabLabel.fontSize = 16;
+                tabLabel.enableWordWrapping = false;
+            }
 
             var contentHost = NewRect("Page Host", root);
             contentHost.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;
@@ -143,7 +156,8 @@ namespace MusafirEx.GS37
 
             BuildDevice(pages[0]);
             BuildSensors(pages[1]);
-            BuildReport(pages[2]);
+            BuildActivity(pages[2]);
+            BuildReport(pages[3]);
             ShowPage(0);
         }
 
@@ -169,6 +183,7 @@ namespace MusafirEx.GS37
             MakeButton(tools, "Rescan", Refresh, out _);
             MakeButton(tools, "Stop all", () =>
             {
+                stepCounter.StopCounting();
                 manager.StopAll();
                 SetStatus("All sensors stopped.");
                 UpdateSensor();
@@ -188,6 +203,71 @@ namespace MusafirEx.GS37
             liveDetails = Label(content, "", 17, false, Secondary);
             permissionText = Label(content, "", 17, false, Secondary);
             sensorDetails = Label(content, "", 17, false, Secondary);
+        }
+
+        void BuildActivity(RectTransform content)
+        {
+            Label(content, "Step Counter", 23, true, Foreground);
+            stepValue = Label(content, "0 steps", 36, true, Foreground, 48, TextAlignmentOptions.Center);
+            stepDetails = Label(content, "", 17, false, Secondary);
+            stepAction = MakeButton(content, "Start counting", () =>
+            {
+                if (stepCounter.IsCounting)
+                {
+                    stepCounter.StopCounting();
+                    SetStatus("Step tracking stopped.");
+                }
+                else
+                {
+                    var result = stepCounter.StartCounting();
+                    SetStatus(result + (string.IsNullOrEmpty(manager.LastError) ? "" : ": " + manager.LastError));
+                }
+                UpdateActivity();
+            }, out stepActionLabel, 48);
+            MakeButton(content, "Reset steps", () =>
+            {
+                stepCounter.ResetCount();
+                SetStatus("Session count reset.");
+                UpdateActivity();
+            }, out _);
+
+            var sensitivity = Row(content, "Step Sensitivity", 44);
+            MakeButton(sensitivity, "-", () =>
+            {
+                stepCounter.Threshold -= 0.1f;
+                UpdateActivity();
+            }, out _);
+            thresholdLabel = Label(sensitivity, "", 16, true, Foreground, 44, TextAlignmentOptions.Center);
+            thresholdLabel.GetComponent<LayoutElement>().preferredWidth = 120;
+            MakeButton(sensitivity, "+", () =>
+            {
+                stepCounter.Threshold += 0.1f;
+                UpdateActivity();
+            }, out _);
+            Label(content, "Threshold (m/s²). Lower = more sensitive. Try a known step count for calibration.", 16, false, Secondary);
+            MakeButton(content, "Copy activity JSON", () =>
+            {
+                GUIUtility.systemCopyBuffer = JsonUtility.ToJson(stepCounter.Capture(), true);
+                SetStatus("Copied activity summary.");
+            }, out _);
+            Label(content, "Estimated steps. Foreground only; pauses when the app is paused. No background tracking.", 17, false, Secondary);
+        }
+
+        void UpdateActivity()
+        {
+            if (stepCounter == null || stepAction == null) return;
+            var summary = stepCounter.Capture();
+            bool available = manager.FindFirst(GS37SensorType.Accelerometer) != null;
+            SetText(stepValue, summary.steps + " steps");
+            SetText(stepActionLabel, summary.counting ? "Stop counting" : "Start counting");
+            stepAction.interactable = available;
+            SetText(thresholdLabel, "Threshold\n" + summary.threshold.ToString("F2", CultureInfo.InvariantCulture));
+            SetText(stepDetails, (available ? (summary.counting ? "Tracking" : "Stopped") : "No accelerometer") +
+                " | Requested 25 Hz\nActual: " + summary.estimatedHz.ToString("F1", CultureInfo.InvariantCulture) +
+                " Hz | Samples: " + summary.processedSamples +
+                "\nDropped: " + summary.droppedSamples +
+                (summary.counting && summary.processedSamples > 20 && summary.estimatedHz > 0 && summary.estimatedHz < 15
+                    ? "\nLow sample rate; step estimates may be unreliable." : ""));
         }
 
         void BuildReport(RectTransform content)
@@ -240,6 +320,7 @@ namespace MusafirEx.GS37
             {
                 if (page == 0 && device != null) UpdateDevice();
                 else if (page == 1) UpdateSensor();
+                else if (page == 2) UpdateActivity();
             }
         }
 
@@ -247,10 +328,12 @@ namespace MusafirEx.GS37
         {
             device = GS37Device.Read();
             selected = 0;
+            if (stepCounter != null) stepCounter.StopCounting();
             bool success = manager.Scan();
             SetStatus(success ? "Found " + manager.Sensors.Count + " sensor(s)." : manager.LastError);
             UpdateDevice();
             UpdateSensor();
+            UpdateActivity();
             ResetScroll(1);
         }
 
@@ -298,7 +381,9 @@ namespace MusafirEx.GS37
             }
             else if (manager.IsListening(sensor.id))
             {
-                manager.StopListening(sensor.id);
+                if (stepCounter.SensorId == sensor.id)
+                    stepCounter.StopCounting();
+                else manager.StopListening(sensor.id);
                 SetStatus("Stopped; last sample retained.");
             }
             else

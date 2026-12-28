@@ -13,6 +13,11 @@ namespace MusafirEx.GS37
         readonly Dictionary<int, GS37SensorData> latest = new Dictionary<int, GS37SensorData>();
         readonly Dictionary<int, GS37SensorData> pending = new Dictionary<int, GS37SensorData>();
         readonly object sync = new object();
+        // Keep a bounded, ordered acceleration stream for step estimation at rates above rendering FPS.
+        const int AccelerationQueueCapacity = 256;
+        readonly Queue<GS37SensorData> pendingAcceleration = new Queue<GS37SensorData>(AccelerationQueueCapacity);
+        readonly List<GS37SensorData> frameAcceleration = new List<GS37SensorData>(AccelerationQueueCapacity);
+        long accelerationSamplesDropped;
         bool paused;
 
         public IReadOnlyList<GS37SensorInfo> Sensors => sensors;
@@ -20,6 +25,9 @@ namespace MusafirEx.GS37
         public bool IsAvailable => GS37Device.IsAndroidPlayer;
         // At most one latest event per sensor per Unity frame (not a lossless recorder).
         public event Action<GS37SensorData> SampleReceived;
+        // Ordered accelerometer events delivered on the main thread. Oldest events are dropped on overflow.
+        public event Action<GS37SensorData> AccelerationSampleReceived;
+        public long AccelerationSamplesDropped { get { lock (sync) return accelerationSamplesDropped; } }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject manager;
@@ -62,7 +70,17 @@ namespace MusafirEx.GS37
                     };
                     lock (owner.sync)
                     {
-                        if (active) owner.pending[id] = data;
+                        if (!active) return;
+                        owner.pending[id] = data;
+                        if (type == GS37SensorType.Accelerometer)
+                        {
+                            if (owner.pendingAcceleration.Count >= AccelerationQueueCapacity)
+                            {
+                                owner.pendingAcceleration.Dequeue();
+                                owner.accelerationSamplesDropped++;
+                            }
+                            owner.pendingAcceleration.Enqueue(data);
+                        }
                     }
                 }
                 catch (Exception)
@@ -277,6 +295,7 @@ namespace MusafirEx.GS37
             {
                 listener.active = false;
                 pending.Remove(id);
+                RemovePendingAccelerationLocked(id);
             }
             try { manager.Call("unregisterListener", listener); } catch (Exception) { }
             info.lastRegistrationResult = GS37ListenResult.RegistrationFailed.ToString();
@@ -308,6 +327,7 @@ namespace MusafirEx.GS37
             {
                 listener.active = false;
                 pending.Remove(id);
+                RemovePendingAccelerationLocked(id);
             }
             listeners.Remove(id);
             if (activeVendorSensor == id) activeVendorSensor = -1;
@@ -325,15 +345,33 @@ namespace MusafirEx.GS37
 #endif
         }
 
+        // Caller holds sync. Preserve the ordering of other accelerometers, if present.
+        void RemovePendingAccelerationLocked(int id)
+        {
+            int count = pendingAcceleration.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var data = pendingAcceleration.Dequeue();
+                if (data.sensorId != id) pendingAcceleration.Enqueue(data);
+            }
+        }
+
         readonly List<GS37SensorData> frameSamples = new List<GS37SensorData>();
 
         void Update()
         {
             frameSamples.Clear();
+            frameAcceleration.Clear();
             lock (sync)
             {
                 foreach (var data in pending.Values) frameSamples.Add(data);
                 pending.Clear();
+                while (pendingAcceleration.Count != 0)
+                    frameAcceleration.Add(pendingAcceleration.Dequeue());
+            }
+            foreach (var data in frameAcceleration)
+            {
+                if (IsListening(data.sensorId)) AccelerationSampleReceived?.Invoke(data);
             }
             foreach (var data in frameSamples)
             {
@@ -364,7 +402,11 @@ namespace MusafirEx.GS37
         void Release()
         {
             StopAll();
-            lock (sync) pending.Clear();
+            lock (sync)
+            {
+                pending.Clear();
+                pendingAcceleration.Clear();
+            }
             latest.Clear();
             sensors.Clear();
 #if UNITY_ANDROID && !UNITY_EDITOR

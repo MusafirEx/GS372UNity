@@ -2,7 +2,7 @@
 
 A Unity Package Manager (UPM) package for investigating the GS37 / S9 Ultra standalone Android smartwatch. The initial release uses documented Android APIs through Unity JNI and is also usable on other compatible Android devices. It is **not** an official GS37 SDK.
 
-**Version:** 0.1.0-preview.5  
+**Version:** 0.1.0-preview.6  
 **Unity:** 2022.3 LTS; Android 8.1 (API 27) has been observed on the tested GS37 unit; other firmware versions may differ.
 
 ## Installation
@@ -20,7 +20,7 @@ https://github.com/MusafirEx/GS372UNity.git
 3. Add the scene to Build Settings and switch to Android.
 4. Optionally select **Tools > GS37 > Apply recommended Android settings** (min API 27, IL2CPP, ARMv7 + ARM64, OpenGLES3, portrait). The target API is not changed.
 5. Build an APK and transfer it by Bluetooth or a trusted download link to the watch. Install using File Manager or the browser; Android may request approval for that installation source.
-6. Open the application and use **Device**, **Sensors**, and **Report**. Select one sensor with Prev/Next, request permission when needed, and tap Start. Stop when finished.
+6. Open the application and use **Device**, **Sensors**, **Activity**, and **Report**. Select one sensor with Prev/Next, request permission when needed, and tap Start. Stop when finished.
 7. Save the JSON report under Unity's persistent data directory, copy it, or explicitly share JSON text using the Android chooser. Availability of share targets and file browsing depends on firmware. Reports exclude live readings by default.
 
 No Developer Options, USB, ADB, Internet, root or firmware modification is required for the package itself. The watch must allow installation of third-party APKs.
@@ -137,17 +137,42 @@ GS37Health.StopMeasurement(manager, GS37HealthMetric.HeartRate);
 
 Use `OxygenSaturation` for SpO2 and `VendorPressure` for VP. Standard Android heart-rate type 21 is also decoded using index 0 without the vendor contact indicator. `Decode(sample)` always returns a status; `TryDecode` and `TryGetLatest` return true only for available decoded values, and retain the status for failures. For live vs last-stopped readings check `manager.IsListening(sensor.id)`; a successful new registration clears the old sample. The same raw event and timestamp are retained in JSON when the user explicitly includes readings. The TMP diagnostic panel shows decoded and raw values together. No privileged service, root, security bypass or simulated runtime sensor readings are included.
 
-## Decoder tests
+## Step counter (preview.6)
 
-The optional Edit Mode test assembly uses synthetic events only. To run it, install Unity Test Framework in a development project, add `com.musafirex.gs37` to the `testables` array in `Packages/manifest.json`, and use **Window > General > Test Runner > EditMode**. Tests exercise the observed indices, status handling, invalid payloads and the standard Android heart-rate layout without requiring an Android device.
+The tested GS37 exposes a three-axis accelerometer (type 1) but does not expose a standard step detector or step counter. This package estimates steps from raw acceleration magnitude with a fast/slow filter, hysteresis, minimum candidate interval and cadence confirmation. It is an experimental wrist-based estimate; hand movements, clipped sensor readings, sampling gaps and firmware differences can affect the count. No vendor API is required.
+
+Open **Activity**, tap **Start counting**, then walk a known number of steps. The panel displays the processed sample count, estimated actual sample rate, dropped samples and threshold (lower is more sensitive). **Reset steps** clears the session. **Copy activity JSON** explicitly copies a summary for comparison. No activity values are uploaded or added to the hardware report by default.
+
+The tracker requests 25 Hz (40,000 microseconds), subject to the accelerometer's supported rate and actual firmware delivery. A bounded 256-event acceleration queue prevents frame-rate coalescing from discarding intermediate samples in normal conditions; overflowing the queue drops oldest entries and resets the estimator signal. No guarantee of lossless collection. The normal `SampleReceived` event remains latest-only.
+
+### Unity API
+
+Add a `GS37StepCounter` component next to `GS37SensorManager`, then scan once and explicitly start.
+
+```csharp
+var manager = GetComponent<GS37SensorManager>();
+var counter = GetComponent<GS37StepCounter>();
+if (manager.Scan())
+    counter.StartCounting();
+
+// Read counter.Steps in the game UI, or use counter.StepsChanged (delta, total).
+// counter.StopCounting();  // stop the accelerometer session
+// counter.ResetCount();    // reset only the in-memory session
+```
+
+Starting the counter takes ownership of the chosen accelerometer subscription (restarts a pre-existing accelerometer diagnostic listener to request 25 Hz). Stopping the counter stops that subscription. Step tracking remains active while navigating diagnostic tabs, but stops when the app is paused, the component is disabled, sensors are rescanned or Stop All is selected. It does not collect while suspended or retain the count across application restarts. Native step-detector types are not required. A game can persist confirmed step counts separately.
+
+## Decoder and step estimator tests
+
+The optional Edit Mode test assembly uses synthetic events only. To run it, install Unity Test Framework in a development project, add `com.musafirex.gs37` to the `testables` array in `Packages/manifest.json`, and use **Window > General > Test Runner > EditMode**. Tests exercise the observed health indices, status handling, invalid payloads, the standard Android heart-rate layout and synthetic step-estimator signals without requiring an Android device.
 
 ## Known limits
 
 - No physical GS37 sensor data is bundled or simulated. Firmware variants, CPU ABI and sensor semantics still need verification on each device.
-- SensorManager exposes sensors registered for applications by the firmware. Provides experimental decoded readings for the three observed private health types; raw PPG, crown and other proprietary interfaces are not implemented. VP meaning and units remain unverified. No sensor inference or medical interpretation is performed.
-- Values follow the Android sensor coordinate system and units, not Unity's coordinates. Step counter values are accumulated since reboot while activated. Heart rate values with unreliable/no-contact status are not usable; consumer watch readings are not medical measurements.
+- SensorManager exposes sensors registered for applications by the firmware. Provides experimental decoded readings for the three observed private health types; raw PPG, crown and other proprietary interfaces are not implemented. VP meaning and units remain unverified. The experimental step estimate is derived from accelerometer signals, with no medical interpretation.
+- Values follow the Android sensor coordinate system and units, not Unity's coordinates. Native Android step-counter values are accumulated since reboot while activated; the GS37 acceleration estimator instead counts in-memory session steps. Heart rate values with unreliable/no-contact status are not usable; consumer watch readings are not medical measurements.
 - One-shot trigger sensors are discoverable but not subscribable in this release. Continuous/on-change/special-trigger listener registrations are attempted; device support varies.
-- Latest-only sample dispatch is bounded by sensor count; readings may be coalesced. Subscriptions stop on pause/disable; resume requires a new StartListening call. No background collection, wake locks or automatic upload.
+- Latest-only sample dispatch is bounded by sensor count; readings may be coalesced. Ordered acceleration events are drained separately from a bounded queue. Subscriptions stop on pause/disable; resume requires a new StartListening call. No background collection, wake locks or automatic upload.
 - Actual Android APK compatibility and JNI callbacks need testing on the target watch. A Unity editor session is not a substitute for physical-device testing.
 
 ## Documentation

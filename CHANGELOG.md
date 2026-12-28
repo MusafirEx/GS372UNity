@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.6
+- Add experimental in-memory foreground step estimation from the observed GS37 accelerometer, with cadence confirmation, filtering and adjustable threshold.
+- Request acceleration at 25 Hz and deliver ordered samples through a bounded queue, preserving the existing latest-only event API.
+- Add TMP Activity tab with count, sampling diagnostics, sensitivity, start/stop/reset and explicit activity summary copy.
+- Stop tracking on pause, disable, rescan or Stop All. Add optional synthetic step-estimator tests; physical step-count calibration is still required.
+
 ## 0.1.0-preview.5
 - Add GS37Health decoder and measurement helpers for the observed hrs3300 heart rate, SpO2 and VP event layout, plus standard Android heart rate.
 - Distinguish missing/invalid, contact, accuracy and available states; never use placeholder zero as a measurement.
