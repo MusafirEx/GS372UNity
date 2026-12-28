@@ -25,6 +25,10 @@ namespace MusafirEx.GS37
         AndroidJavaObject manager;
         readonly List<AndroidJavaObject> handles = new List<AndroidJavaObject>();
         readonly Dictionary<int, Listener> listeners = new Dictionary<int, Listener>();
+        // An explicit, bounded foreground vendor health test; never collect in the background.
+        const float VendorHealthTimeoutSeconds = 45f;
+        int activeVendorSensor = -1;
+        float vendorDeadline;
 
         [Preserve]
         sealed class Listener : AndroidJavaProxy
@@ -114,7 +118,21 @@ namespace MusafirEx.GS37
                                 reportingMode = sensor.Call<int>("getReportingMode"),
                                 wakeUp = sensor.Call<bool>("isWakeUpSensor")
                             };
+                            info.vendorPrivate = info.type >= GS37SensorType.DevicePrivateBase;
+                            info.vendorHealthCandidate = GS37SensorType.IsVendorHealth(info.type);
+                            // On Android 8.1 this metadata accessor exists (non-public API).
+                            // It is best-effort only: no hidden-API exemption or permission bypass.
+                            if (info.vendorPrivate && GS37Device.ApiLevel <= 27)
+                            {
+                                try
+                                {
+                                    info.firmwarePermission = sensor.Call<string>("getRequiredPermission");
+                                    info.firmwarePermissionKnown = true;
+                                }
+                                catch (Exception) { }
+                            }
                             info.requiredPermission = GS37Permissions.RequiredFor(info);
+                            info.permissionGranted = GS37Permissions.Has(info.requiredPermission);
                             sensors.Add(info);
                             handles.Add(sensor);
                         }
@@ -164,31 +182,96 @@ namespace MusafirEx.GS37
                 return GS37ListenResult.InvalidSensor;
             if (listeners.ContainsKey(id)) return GS37ListenResult.AlreadyListening;
             var info = sensors[id];
-            if (!GS37Permissions.Has(GS37Permissions.RequiredFor(info)))
+            info.lastRegistrationUtc = DateTime.UtcNow.ToString("o");
+            info.lastRegistrationDetail = null;
+            info.lastRequestedDelayUs = -1;
+            info.lastStopReason = null;
+            info.usedDefaultSensor = false;
+            info.receivedSample = false;
+            info.permissionGranted = GS37Permissions.Has(GS37Permissions.RequiredFor(info));
+            if (!info.permissionGranted)
+            {
+                LastError = "Permission not granted: " + GS37Permissions.RequiredFor(info);
+                info.lastRegistrationResult = GS37ListenResult.PermissionRequired.ToString();
+                info.lastRegistrationDetail = LastError;
                 return GS37ListenResult.PermissionRequired;
+            }
             if (info.reportingMode == 2)
             {
-                LastError = "One-shot trigger sensors are listed but not supported by this listener.";
+                LastError = "One-shot trigger sensor requires requestTriggerSensor; listener not attempted.";
+                info.lastRegistrationResult = GS37ListenResult.RegistrationFailed.ToString();
+                info.lastRegistrationDetail = LastError;
                 return GS37ListenResult.RegistrationFailed;
             }
 
+            bool vendorHealth = GS37SensorType.IsVendorHealth(info.type);
+            // The observed GS37 private sensor family uses one foreground measurement at a time.
+            if (vendorHealth && activeVendorSensor >= 0)
+            {
+                int previousId = activeVendorSensor;
+                StopListening(previousId);
+                sensors[previousId].lastStopReason = "Switched to another vendor health sensor.";
+            }
+
             var listener = new Listener(this, info);
+            AndroidJavaObject defaultSensor = null;
             try
             {
-                int period = Math.Max(10000, samplingPeriodMicroseconds);
-                if (info.minDelayMicroseconds > 0)
-                    period = Math.Max(period, info.minDelayMicroseconds);
-                if (manager.Call<bool>("registerListener", listener, handles[id], period))
+                var sensorHandle = handles[id];
+                int period;
+                if (vendorHealth)
+                {
+                    // SensorManager.SENSOR_DELAY_FASTEST = 0. Do not clamp this special constant
+                    // to the generic microsecond interval used for motion sensors.
+                    period = 0;
+                    // Use the platform default when the requested type is unique; otherwise
+                    // keep the selected handle rather than silently selecting another sensor.
+                    int matches = 0;
+                    for (int i = 0; i < sensors.Count; i++)
+                        if (sensors[i].type == info.type) matches++;
+                    if (matches == 1)
+                    {
+                        try { defaultSensor = manager.Call<AndroidJavaObject>("getDefaultSensor", info.type); }
+                        catch (Exception) { }
+                        if (defaultSensor != null)
+                        {
+                            sensorHandle = defaultSensor;
+                            info.usedDefaultSensor = true;
+                        }
+                    }
+                }
+                else
+                {
+                    period = Math.Max(10000, samplingPeriodMicroseconds);
+                    if (info.minDelayMicroseconds > 0)
+                        period = Math.Max(period, info.minDelayMicroseconds);
+                }
+
+                info.lastRequestedDelayUs = period;
+                if (manager.Call<bool>("registerListener", listener, sensorHandle, period))
                 {
                     listeners[id] = listener;
                     latest.Remove(id);
+                    if (vendorHealth)
+                    {
+                        activeVendorSensor = id;
+                        vendorDeadline = Time.realtimeSinceStartup + VendorHealthTimeoutSeconds;
+                    }
+                    info.lastRegistrationResult = GS37ListenResult.Started.ToString();
+                    info.lastRegistrationDetail = "Android accepted registerListener; waiting for events.";
                     return GS37ListenResult.Started;
                 }
-                LastError = "Android rejected sensor registration.";
+
+                LastError = "registerListener returned false (type " + info.type
+                    + ", delay " + period + ", mode " + info.reportingMode + ").";
             }
             catch (Exception e)
             {
-                LastError = e.Message;
+                LastError = e.GetType().Name + ": " + e.Message;
+            }
+            finally
+            {
+                if (defaultSensor != null) defaultSensor.Dispose();
             }
             lock (sync)
             {
@@ -196,6 +279,8 @@ namespace MusafirEx.GS37
                 pending.Remove(id);
             }
             try { manager.Call("unregisterListener", listener); } catch (Exception) { }
+            info.lastRegistrationResult = GS37ListenResult.RegistrationFailed.ToString();
+            info.lastRegistrationDetail = LastError;
             return GS37ListenResult.RegistrationFailed;
 #else
             return GS37ListenResult.NotAndroid;
@@ -225,6 +310,8 @@ namespace MusafirEx.GS37
                 pending.Remove(id);
             }
             listeners.Remove(id);
+            if (activeVendorSensor == id) activeVendorSensor = -1;
+            if (id >= 0 && id < sensors.Count) sensors[id].lastStopReason = "Stopped manually or on pause/disable.";
             try { if (manager != null) manager.Call("unregisterListener", listener); }
             catch (Exception e) { LastError = e.Message; }
 #endif
@@ -252,8 +339,17 @@ namespace MusafirEx.GS37
             {
                 if (!IsListening(data.sensorId)) continue;
                 latest[data.sensorId] = data;
+                if (data.sensorId >= 0 && data.sensorId < sensors.Count) sensors[data.sensorId].receivedSample = true;
                 SampleReceived?.Invoke(data);
             }
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (activeVendorSensor >= 0 && Time.realtimeSinceStartup >= vendorDeadline)
+            {
+                int id = activeVendorSensor;
+                StopListening(id);
+                sensors[id].lastStopReason = "Vendor health test ended after 45 seconds.";
+            }
+#endif
         }
 
         void OnApplicationPause(bool pause)

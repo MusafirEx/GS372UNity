@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.4
+- Recognize observed GS37 private sensor types 65599, 65596, and 65598; preserve native IDs and raw event arrays.
+- Try the platform default sensor and FASTEST delay mode for these types, with body sensor permission, one private health measurement at a time and a 45-second foreground timeout.
+- Record per-sensor registration and permission diagnostics in JSON and show full details on the sensor panel.
+- Experimental; requires physical GS37 testing. No medical-value decoding or privilege escalation.
+
 ## 0.1.0-preview.3
 - Include Unity asset metadata for package.json, README.md and CHANGELOG.md to prevent immutable package import errors.
 - Include metadata for the sample README.

@@ -12,6 +12,9 @@ namespace MusafirEx.GS37
         {
             if (sensor == null) return null;
             int api = GS37Device.ApiLevel;
+            if (!string.IsNullOrEmpty(sensor.firmwarePermission)) return sensor.firmwarePermission;
+            // Explicit authorization for the observed GS37 private health types on its Android 8/9 platform.
+            if (GS37SensorType.IsVendorHealth(sensor.type)) return BodySensors;
             if (sensor.type == GS37SensorType.HeartRate || sensor.type == GS37SensorType.HeartBeat)
                 return api >= 36 ? ReadHeartRate : BodySensors;
             if ((sensor.type == GS37SensorType.StepCounter || sensor.type == GS37SensorType.StepDetector) && api >= 29)

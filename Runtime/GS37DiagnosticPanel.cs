@@ -334,9 +334,16 @@ namespace MusafirEx.GS37
             SetText(sensorDetails, sensor.vendor + "\n" + sensor.stringType +
                 "\nRange: " + sensor.maximumRange + " | Res: " + sensor.resolution +
                 "\nPower: " + sensor.powerMilliAmps + " mA | Mode: " + sensor.reportingMode +
-                "\nMin delay: " + sensor.minDelayMicroseconds + " us");
+                "\nMin delay: " + sensor.minDelayMicroseconds + " us" +
+                (sensor.vendorHealthCandidate ? "\nPrivate health type; raw values only. Test: max 45 s." : "") +
+                "\nRegistration: " + sensor.lastRegistrationResult +
+                (sensor.lastRequestedDelayUs >= 0 ? "\nRequested delay: " + sensor.lastRequestedDelayUs + " us" +
+                    (sensor.usedDefaultSensor ? " (default sensor)" : " (selected sensor)") : "") +
+                (string.IsNullOrEmpty(sensor.lastRegistrationDetail) ? "" : "\n" + sensor.lastRegistrationDetail) +
+                (string.IsNullOrEmpty(sensor.lastStopReason) ? "" : "\n" + sensor.lastStopReason));
             string permission = GS37Permissions.RequiredFor(sensor);
             bool permitted = GS37Permissions.Has(permission);
+            sensor.permissionGranted = permitted;
             bool listening = manager.IsListening(sensor.id);
 
             SetText(permissionText, permitted ? "" : "Permission required:\n" + permission);

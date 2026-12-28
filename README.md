@@ -2,7 +2,7 @@
 
 A Unity Package Manager (UPM) package for investigating the GS37 / S9 Ultra standalone Android smartwatch. The initial release uses documented Android APIs through Unity JNI and is also usable on other compatible Android devices. It is **not** an official GS37 SDK.
 
-**Version:** 0.1.0-preview.3  
+**Version:** 0.1.0-preview.4  
 **Unity:** 2022.3 LTS; Android 8.1 (API 27) is the initial target device assumption, not a verified firmware identification.
 
 ## Installation
@@ -85,10 +85,18 @@ public class SensorExample : MonoBehaviour
 
 The build processor declares standard optional BODY_SENSORS, ACTIVITY_RECOGNITION and READ_HEART_RATE permissions in the generated Android library manifest, but requests authorization only when the application explicitly calls Request. Custom protected sensors may need vendor APIs or other permissions.
 
+## GS37 private health sensor experiment
+
+The physical GS37 test identified accelerometer type 1 working, and private types 65599 (HEART_RATE), 65596 (SPO2) and 65598 (VP) visible but initially failing listener registration. The package now requests body-sensor permission for these three observed types, uses the default sensor when unique, and requests Android's FASTEST delay constant (0) instead of the generic 200 ms interval. Only one private health test is active at a time and it stops after 45 seconds or on pause/disable. The report preserves per-sensor registration result, error, delay, permission, stop reason and whether any sample arrived, even when actual sample values are excluded.
+
+The related public [TraX HealthSensor65599 implementation](https://gitlab.com/ailife8881/better-health-tracker/-/blob/master/app/src/main/java/com/ailife/betterhealth/healthSensors/HealthSensor65599.java) uses Android SensorManager for the same IDs with the FASTEST mode. This is a reference for the API usage, not a guarantee of GS37 firmware compatibility.
+
+Raw vendor event arrays are deliberately not converted to BPM, oxygen saturation or pressure yet; event layout varies by firmware. Actual registration and value mapping must be confirmed on the watch. No privileged service, root, security bypass or simulated sensor readings are included.
+
 ## Known limits
 
 - No physical GS37 sensor data is bundled or simulated. Hardware presence, accurate firmware version, CPU ABI and heart-rate availability must be confirmed on a real watch.
-- SensorManager exposes sensors registered for applications by the firmware. SpO2, blood pressure, raw PPG, crown and proprietary interfaces are not implemented. No sensor inference or medical interpretation is performed.
+- SensorManager exposes sensors registered for applications by the firmware. Experimentally attempts raw events for the three observed private health types; decoded SpO2, VP/blood pressure, raw PPG, crown and other proprietary interfaces are not implemented. No sensor inference or medical interpretation is performed.
 - Values follow the Android sensor coordinate system and units, not Unity's coordinates. Step counter values are accumulated since reboot while activated. Heart rate values with unreliable/no-contact status are not usable; consumer watch readings are not medical measurements.
 - One-shot trigger sensors are discoverable but not subscribable in this release. Continuous/on-change/special-trigger listener registrations are attempted; device support varies.
 - Latest-only sample dispatch is bounded by sensor count; readings may be coalesced. Subscriptions stop on pause/disable; resume requires a new StartListening call. No background collection, wake locks or automatic upload.

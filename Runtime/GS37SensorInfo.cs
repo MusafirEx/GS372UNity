@@ -9,6 +9,11 @@ namespace MusafirEx.GS37
             RotationVector = 11, RelativeHumidity = 12, AmbientTemperature = 13,
             GameRotationVector = 15, StepDetector = 18, StepCounter = 19,
             HeartRate = 21, HeartBeat = 31, OffBodyDetection = 34;
+
+        // Observed on the GS37 test unit. These are device-private, not Android-standard types.
+        public const int DevicePrivateBase = 65536;
+        public const int VendorSpO2 = 65596, VendorVP = 65598, VendorHeartRate = 65599;
+        public static bool IsVendorHealth(int type) => type == VendorHeartRate || type == VendorSpO2 || type == VendorVP;
     }
 
     [Serializable]
@@ -20,7 +25,13 @@ namespace MusafirEx.GS37
         public string name, vendor, stringType, requiredPermission;
         public int version, minDelayMicroseconds, maxDelayMicroseconds, reportingMode;
         public float maximumRange, resolution, powerMilliAmps;
-        public bool wakeUp;
+        public bool wakeUp, vendorPrivate, vendorHealthCandidate;
+        public string firmwarePermission;
+        public bool firmwarePermissionKnown, permissionGranted;
+        public string lastRegistrationResult = "Not attempted";
+        public string lastRegistrationDetail, lastRegistrationUtc, lastStopReason;
+        public int lastRequestedDelayUs = -1;
+        public bool usedDefaultSensor, receivedSample;
     }
 
     [Serializable]
