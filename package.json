@@ -1,6 +1,6 @@
 {
   "name": "com.musafirex.gs37",
-  "version": "0.1.0-preview.2",
+  "version": "0.1.0-preview.3",
   "displayName": "GS372UNity",
   "description": "Android sensor and device diagnostics for GS37 and compatible Android watches.",
   "unity": "2022.3",

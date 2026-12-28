@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-preview.3
+- Include Unity asset metadata for package.json, README.md and CHANGELOG.md to prevent immutable package import errors.
+- Include metadata for the sample README.
+
 ## 0.1.0-preview.2
 - Replace legacy IMGUI diagnostics with a dynamically generated uGUI Canvas using TextMeshProUGUI for all text and labels.
 - High-contrast typography, larger live sensor values, touch buttons, persistent navigation and scrollable pages, with reference scaling for small watch displays.

@@ -2,7 +2,7 @@
 
 A Unity Package Manager (UPM) package for investigating the GS37 / S9 Ultra standalone Android smartwatch. The initial release uses documented Android APIs through Unity JNI and is also usable on other compatible Android devices. It is **not** an official GS37 SDK.
 
-**Version:** 0.1.0-preview.2  
+**Version:** 0.1.0-preview.3  
 **Unity:** 2022.3 LTS; Android 8.1 (API 27) is the initial target device assumption, not a verified firmware identification.
 
 ## Installation
