@@ -1,6 +1,6 @@
 {
   "name": "com.musafirex.gs37",
-  "version": "0.1.0-preview.1",
+  "version": "0.1.0-preview.2",
   "displayName": "GS372UNity",
   "description": "Android sensor and device diagnostics for GS37 and compatible Android watches.",
   "unity": "2022.3",
@@ -20,5 +20,9 @@
       "description": "Touch-friendly Android sensor scanner and live monitor.",
       "path": "Samples~/Hardware Diagnostics"
     }
-  ]
+  ],
+  "dependencies": {
+    "com.unity.textmeshpro": "3.0.7",
+    "com.unity.ugui": "1.0.0"
+  }
 }

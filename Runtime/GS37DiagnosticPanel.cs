@@ -1,6 +1,9 @@
 using System;
 using System.Globalization;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace MusafirEx.GS37
 {
@@ -9,178 +12,503 @@ namespace MusafirEx.GS37
     [AddComponentMenu("GS37/Hardware Diagnostic Panel")]
     public sealed class GS37DiagnosticPanel : MonoBehaviour
     {
+        [Tooltip("Optional SDF font. Otherwise use the font from TMP Essential Resources.")]
+        [SerializeField] TMP_FontAsset fontAsset;
+
+        static readonly Color Background = new Color32(9, 17, 29, 255);
+        static readonly Color Surface = new Color32(25, 39, 56, 255);
+        static readonly Color Accent = new Color32(15, 102, 174, 255);
+        static readonly Color Foreground = new Color32(245, 249, 255, 255);
+        static readonly Color Secondary = new Color32(204, 220, 236, 255);
+
         GS37SensorManager manager;
         GS37DeviceInfo device;
-        GUIStyle label, detail, title, button;
-        string status = "Ready", savedPath = "";
+        GameObject canvasObject, ownedEventSystem;
+        readonly RectTransform[] pages = new RectTransform[3];
+        readonly ScrollRect[] scrolls = new ScrollRect[3];
+        readonly Button[] tabs = new Button[3];
+        TMP_Text statusText, deviceTitle, deviceDetails, batteryText;
+        TMP_Text sensorIndex, sensorTitle, sensorDetails, permissionText, liveValue, liveDetails;
+        TMP_Text actionLabel, includeLabel, pathLabel;
+        Button previous, next, sensorAction;
         int page, selected;
         bool includeSamples;
-        Vector2 scroll;
+        string savedPath = "";
+        float nextRefresh;
 
         void Start()
         {
             manager = GetComponent<GS37SensorManager>();
             Application.targetFrameRate = 30;
+
+            if (fontAsset == null)
+            {
+                var settings = Resources.Load<TMP_Settings>("TMP Settings");
+                if (settings != null) fontAsset = TMP_Settings.defaultFontAsset;
+            }
+            if (fontAsset == null)
+            {
+                Debug.LogError("GS37: Import TMP Essential Resources (Window > TextMeshPro) or assign an SDF font asset.", this);
+                return;
+            }
+
+            CreateUI();
             Refresh();
+        }
+
+        void OnEnable()
+        {
+            if (canvasObject != null) canvasObject.SetActive(true);
+        }
+
+        void OnDisable()
+        {
+            if (manager != null) manager.StopAll();
+            if (canvasObject != null) canvasObject.SetActive(false);
+        }
+
+        void OnDestroy()
+        {
+            if (canvasObject != null) Destroy(canvasObject);
+            if (ownedEventSystem != null) Destroy(ownedEventSystem);
+        }
+
+        void Update()
+        {
+            if (canvasObject == null || Time.unscaledTime < nextRefresh) return;
+            nextRefresh = Time.unscaledTime + 0.2f;
+            if (page == 0) UpdateBattery();
+            else if (page == 1) UpdateSensor();
+        }
+
+        void EnsureEventSystem()
+        {
+            var events = EventSystem.current;
+            if (events == null) events = FindObjectOfType<EventSystem>();
+            if (events == null)
+            {
+                ownedEventSystem = new GameObject("GS37 EventSystem", typeof(EventSystem));
+                events = ownedEventSystem.GetComponent<EventSystem>();
+            }
+            if (events.GetComponent<BaseInputModule>() != null) return;
+#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
+            // Avoid a mandatory Input System dependency; support the module if the project uses it.
+            var moduleType = Type.GetType("UnityEngine.InputSystem.UI.InputSystemUIInputModule, Unity.InputSystem");
+            if (moduleType != null)
+            {
+                var module = events.gameObject.AddComponent(moduleType);
+                moduleType.GetMethod("AssignDefaultActions", Type.EmptyTypes)?.Invoke(module, null);
+            }
+            else Debug.LogWarning("GS37: Add an Input System UI Input Module to the EventSystem.");
+#else
+            events.gameObject.AddComponent<StandaloneInputModule>();
+#endif
+        }
+
+        void CreateUI()
+        {
+            EnsureEventSystem();
+            canvasObject = new GameObject("GS37 TMP Canvas", typeof(RectTransform), typeof(Canvas),
+                typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvasObject.transform.SetParent(transform, false);
+            var canvas = canvasObject.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 100;
+            var scaler = canvasObject.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(320, 376);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+
+            var root = NewRect("Root", canvasObject.transform);
+            Stretch(root);
+            AddImage(root, Background, true);
+            var rootLayout = Vertical(root, 6);
+            rootLayout.padding = new RectOffset(9, 9, 7, 7);
+
+            Label(root, "GS37 Diagnostics", 23, true, Foreground, 30);
+            var nav = Row(root, "Navigation", 42);
+            tabs[0] = MakeButton(nav, "Device", () => ShowPage(0), out _, 42);
+            tabs[1] = MakeButton(nav, "Sensors", () => ShowPage(1), out _, 42);
+            tabs[2] = MakeButton(nav, "Report", () => ShowPage(2), out _, 42);
+
+            var contentHost = NewRect("Page Host", root);
+            contentHost.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;
+            for (int i = 0; i < pages.Length; i++)
+                pages[i] = MakeScrollPage(contentHost, i, out scrolls[i]);
+
+            statusText = Label(root, "Ready", 16, false, Secondary, 42);
+            statusText.overflowMode = TextOverflowModes.Ellipsis;
+            statusText.gameObject.GetComponent<LayoutElement>().preferredHeight = 42;
+
+            BuildDevice(pages[0]);
+            BuildSensors(pages[1]);
+            BuildReport(pages[2]);
+            ShowPage(0);
+        }
+
+        void BuildDevice(RectTransform content)
+        {
+            deviceTitle = Label(content, "Device", 25, true, Foreground);
+            deviceDetails = Label(content, "", 19, false, Foreground);
+            batteryText = Label(content, "", 20, true, Foreground);
+            MakeButton(content, "Refresh device", () =>
+            {
+                device = GS37Device.Read();
+                UpdateDevice();
+                SetStatus("Device refreshed.");
+            }, out _);
+            MakeButton(content, "Open Developer Options", () =>
+                SetStatus(GS37Device.OpenDeveloperSettings() ? "Settings intent launched." :
+                    "Settings unavailable or blocked."), out _);
+        }
+
+        void BuildSensors(RectTransform content)
+        {
+            var tools = Row(content, "Sensor Tools", 44);
+            MakeButton(tools, "Rescan", Refresh, out _);
+            MakeButton(tools, "Stop all", () =>
+            {
+                manager.StopAll();
+                SetStatus("All sensors stopped.");
+                UpdateSensor();
+            }, out _);
+
+            var selection = Row(content, "Sensor Navigation", 44);
+            previous = MakeButton(selection, "Prev", () => Select(-1), out _);
+            sensorIndex = Label(selection, "0 / 0", 19, true, Foreground, 44, TextAlignmentOptions.Center);
+            var indexLayout = sensorIndex.GetComponent<LayoutElement>();
+            indexLayout.preferredWidth = 82;
+            indexLayout.flexibleWidth = 1;
+            next = MakeButton(selection, "Next", () => Select(1), out _);
+
+            sensorTitle = Label(content, "No sensors", 23, true, Foreground);
+            sensorAction = MakeButton(content, "Start sensor", SensorAction, out actionLabel, 48);
+            liveValue = Label(content, "No sample yet.", 25, true, Foreground);
+            liveDetails = Label(content, "", 17, false, Secondary);
+            permissionText = Label(content, "", 17, false, Secondary);
+            sensorDetails = Label(content, "", 17, false, Secondary);
+        }
+
+        void BuildReport(RectTransform content)
+        {
+            Label(content, "Diagnostic report", 23, true, Foreground);
+            Label(content, "Device build and sensor metadata. Readings are excluded by default.",
+                18, false, Secondary);
+            MakeButton(content, "Include readings: OFF", () =>
+            {
+                includeSamples = !includeSamples;
+                SetText(includeLabel, includeSamples ? "Include readings: ON" : "Include readings: OFF");
+            }, out includeLabel, 46);
+            MakeButton(content, "Save JSON", () =>
+            {
+                try
+                {
+                    savedPath = GS37Diagnostics.Save(GS37Diagnostics.Capture(manager, includeSamples));
+                    SetText(pathLabel, savedPath);
+                    SetStatus("Saved JSON.");
+                }
+                catch (Exception e) { SetStatus("Save failed: " + e.Message); }
+            }, out _);
+            MakeButton(content, "Copy JSON", () =>
+            {
+                GUIUtility.systemCopyBuffer = GS37Diagnostics.ToJson(GS37Diagnostics.Capture(manager, includeSamples));
+                SetStatus("Copied JSON text.");
+            }, out _);
+            MakeButton(content, "Share JSON text", () =>
+            {
+                SetStatus(GS37Diagnostics.ShareText(GS37Diagnostics.Capture(manager, includeSamples))
+                    ? "Share chooser launched." : "Share unavailable. Use Save or Copy.");
+            }, out _);
+
+            pathLabel = Label(content, "", 16, false, Secondary);
+            Label(content, "No automatic upload. Health readings are not medical measurements.",
+                17, false, Secondary);
+        }
+
+        void ShowPage(int target)
+        {
+            page = target;
+            for (int i = 0; i < pages.Length; i++)
+            {
+                // Both the scroll and its content belong to the selected tab.
+                scrolls[i].gameObject.SetActive(i == target);
+                var image = tabs[i].targetGraphic as Image;
+                if (image != null) image.color = i == target ? Accent : Surface;
+            }
+            if (manager != null)
+            {
+                if (page == 0 && device != null) UpdateDevice();
+                else if (page == 1) UpdateSensor();
+            }
         }
 
         void Refresh()
         {
             device = GS37Device.Read();
             selected = 0;
-            status = manager.Scan() ? "Scan complete: " + manager.Sensors.Count + " sensor(s)" : manager.LastError;
+            bool success = manager.Scan();
+            SetStatus(success ? "Found " + manager.Sensors.Count + " sensor(s)." : manager.LastError);
+            UpdateDevice();
+            UpdateSensor();
+            ResetScroll(1);
         }
 
-        void InitStyles()
+        void UpdateDevice()
         {
-            if (label != null) return;
-            label = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true };
-            detail = new GUIStyle(label) { fontSize = 13 };
-            title = new GUIStyle(label) { fontSize = 21, fontStyle = FontStyle.Bold };
-            button = new GUIStyle(GUI.skin.button) { fontSize = 15, wordWrap = true };
+            if (device == null) return;
+            SetText(deviceTitle, device.model ?? "Unknown model");
+            SetText(deviceDetails,
+                "Android: " + (device.androidPlayer ? device.androidRelease + " / API " + device.apiLevel : "Not Android player") +
+                "\nBoard: " + device.board + " | " + device.hardware +
+                "\nCPU: " + device.processor + " (" + device.processorCount + " cores)" +
+                "\nABI: " + device.supportedAbis +
+                "\nRAM: " + device.memoryMB + " MB" +
+                "\nGPU: " + device.graphicsDevice +
+                "\nScreen: " + device.width + " x " + device.height + " | " + device.dpi.ToString("F0") + " dpi" +
+                "\nBuild: " + device.buildDisplay);
+            UpdateBattery();
         }
 
-        void OnGUI()
+        void UpdateBattery()
         {
-            if (manager == null) return;
-            InitStyles();
-            // Keep controls usable on the 240x282 advertised GS37 panel.
-            float scale = Mathf.Min(Screen.width / 360f, Screen.height / 423f);
-            if (scale <= 0) return;
-            float x = (Screen.width - 360 * scale) * 0.5f;
-            float y = (Screen.height - 423 * scale) * 0.5f;
-            var oldMatrix = GUI.matrix;
-            GUI.matrix = Matrix4x4.TRS(new Vector3(x, y, 0), Quaternion.identity, new Vector3(scale, scale, 1));
-            GUILayout.BeginArea(new Rect(8, 6, 344, 411), GUI.skin.box);
-            GUILayout.Label("GS37 Diagnostics", title);
-            GUILayout.BeginHorizontal();
-            Nav("Device", 0); Nav("Sensors", 1); Nav("Report", 2);
-            GUILayout.EndHorizontal();
-
-            scroll = GUILayout.BeginScrollView(scroll, GUILayout.Height(311));
-            if (page == 0) DrawDevice();
-            else if (page == 1) DrawSensors();
-            else DrawReport();
-            GUILayout.EndScrollView();
-            GUILayout.Label(status ?? "", detail, GUILayout.Height(39));
-            GUILayout.EndArea();
-            GUI.matrix = oldMatrix;
-        }
-
-        void Nav(string text, int target)
-        {
-            if (GUILayout.Button(text, button, GUILayout.Height(36)))
-            {
-                page = target;
-                scroll = Vector2.zero;
-            }
-        }
-
-        void DrawDevice()
-        {
-            GUILayout.Label(device.model ?? "Unknown model", label);
-            GUILayout.Label("Android: " + (device.androidPlayer ? device.androidRelease + " / API " + device.apiLevel : "Not Android player"), detail);
-            GUILayout.Label("Board: " + device.board + " | " + device.hardware, detail);
-            GUILayout.Label("CPU: " + device.processor + " (" + device.processorCount + " cores)", detail);
-            GUILayout.Label("ABI: " + device.supportedAbis, detail);
-            GUILayout.Label("RAM: " + device.memoryMB + " MB", detail);
-            GUILayout.Label("GPU: " + device.graphicsDevice, detail);
-            GUILayout.Label("Screen: " + device.width + " x " + device.height + " | " + device.dpi.ToString("F0") + " dpi", detail);
-            GUILayout.Label("Build: " + device.buildDisplay, detail);
             float level = GS37Battery.Level;
-            GUILayout.Label("Battery: " + (level < 0 ? "Unknown" : (level * 100).ToString("F0") + "%") + " / " + GS37Battery.Status, detail);
-            if (GUILayout.Button("Refresh device", button, GUILayout.Height(36))) device = GS37Device.Read();
-            if (GUILayout.Button("Open Developer Options", button, GUILayout.Height(36)))
-                status = GS37Device.OpenDeveloperSettings() ? "Settings intent launched." : "Settings unavailable or blocked.";
+            SetText(batteryText, "Battery: " + (level < 0 ? "Unknown" :
+                (level * 100).ToString("F0") + "%") + " / " + GS37Battery.Status);
         }
 
-        void DrawSensors()
+        void Select(int direction)
         {
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Scan / rescan", button, GUILayout.Height(36))) Refresh();
-            if (GUILayout.Button("Stop all", button, GUILayout.Height(36))) { manager.StopAll(); status = "Stopped."; }
-            GUILayout.EndHorizontal();
-
             int count = manager.Sensors.Count;
+            if (count == 0) return;
+            selected = (selected + direction + count) % count;
+            UpdateSensor();
+            ResetScroll(1);
+        }
+
+        void SensorAction()
+        {
+            if (manager.Sensors.Count == 0) return;
+            var sensor = manager.Sensors[selected];
+            string permission = GS37Permissions.RequiredFor(sensor);
+            if (!GS37Permissions.Has(permission))
+            {
+                GS37Permissions.Request(permission);
+                SetStatus("Allow permission, then tap Start.");
+            }
+            else if (manager.IsListening(sensor.id))
+            {
+                manager.StopListening(sensor.id);
+                SetStatus("Stopped; last sample retained.");
+            }
+            else
+            {
+                var result = manager.StartListening(sensor.id);
+                SetStatus(result + (string.IsNullOrEmpty(manager.LastError) ? "" : ": " + manager.LastError));
+            }
+            UpdateSensor();
+        }
+
+        void UpdateSensor()
+        {
+            int count = manager.Sensors.Count;
+            previous.interactable = next.interactable = count > 1;
+            sensorAction.interactable = count > 0;
             if (count == 0)
             {
-                GUILayout.Label("No accessible sensors.", label);
-                GUILayout.Label(manager.LastError ?? "The firmware returned an empty list.", detail);
+                SetText(sensorIndex, "0 / 0");
+                SetText(sensorTitle, "No accessible sensors");
+                SetText(sensorDetails, manager.LastError ?? "The firmware returned an empty list.");
+                SetText(permissionText, "");
+                permissionText.gameObject.SetActive(false);
+                SetText(actionLabel, "Start sensor");
+                SetText(liveValue, "No sample yet.");
+                SetText(liveDetails, "");
                 return;
             }
 
             selected = Mathf.Clamp(selected, 0, count - 1);
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Prev", button, GUILayout.Height(34))) selected = (selected + count - 1) % count;
-            GUILayout.Label((selected + 1) + " / " + count, label, GUILayout.Width(74));
-            if (GUILayout.Button("Next", button, GUILayout.Height(34))) selected = (selected + 1) % count;
-            GUILayout.EndHorizontal();
-
             var sensor = manager.Sensors[selected];
-            GUILayout.Label(sensor.name + "  [" + sensor.type + "]", title);
-            GUILayout.Label(sensor.vendor + " | " + sensor.stringType, detail);
-            GUILayout.Label("Range: " + sensor.maximumRange + " | Res: " + sensor.resolution + " | " + sensor.powerMilliAmps + " mA", detail);
-            GUILayout.Label("Mode: " + sensor.reportingMode + " | Min delay: " + sensor.minDelayMicroseconds + " us", detail);
+            SetText(sensorIndex, (selected + 1) + " / " + count);
+            SetText(sensorTitle, sensor.name + " [" + sensor.type + "]");
+            SetText(sensorDetails, sensor.vendor + "\n" + sensor.stringType +
+                "\nRange: " + sensor.maximumRange + " | Res: " + sensor.resolution +
+                "\nPower: " + sensor.powerMilliAmps + " mA | Mode: " + sensor.reportingMode +
+                "\nMin delay: " + sensor.minDelayMicroseconds + " us");
             string permission = GS37Permissions.RequiredFor(sensor);
+            bool permitted = GS37Permissions.Has(permission);
+            bool listening = manager.IsListening(sensor.id);
 
-            if (!GS37Permissions.Has(permission))
-            {
-                GUILayout.Label("Permission required: " + permission, detail);
-                if (GUILayout.Button("Request permission", button, GUILayout.Height(40)))
-                {
-                    GS37Permissions.Request(permission);
-                    status = "Allow permission, then tap Start.";
-                }
-            }
-            else if (manager.IsListening(sensor.id))
-            {
-                if (GUILayout.Button("Stop", button, GUILayout.Height(40)))
-                {
-                    manager.StopListening(sensor.id);
-                    status = "Stopped. Last sample retained.";
-                }
-            }
-            else if (GUILayout.Button("Start sensor", button, GUILayout.Height(40)))
-            {
-                var result = manager.StartListening(sensor.id);
-                status = result + (string.IsNullOrEmpty(manager.LastError) ? "" : ": " + manager.LastError);
-            }
+            SetText(permissionText, permitted ? "" : "Permission required:\n" + permission);
+            permissionText.gameObject.SetActive(!permitted);
+            SetText(actionLabel, !permitted ? "Request permission" : listening ? "Stop sensor" : "Start sensor");
 
             if (manager.TryGetLatest(sensor.id, out var data))
             {
                 var values = Array.ConvertAll(data.values ?? new float[0],
                     v => v.ToString("G5", CultureInfo.InvariantCulture));
-                GUILayout.Label((manager.IsListening(sensor.id) ? "Latest: " : "Last (stopped): ") + string.Join(", ", values), label);
-                GUILayout.Label("Accuracy: " + data.accuracy + " | t(ns): " + data.timestampNanoseconds, detail);
+                SetText(liveValue, string.Join(", ", values));
+                string accuracy = (listening ? "Live" : "Last (stopped)") +
+                    " | Accuracy: " + data.accuracy + "\nt(ns): " + data.timestampNanoseconds;
                 if (data.type == GS37SensorType.HeartRate && !data.IsUsableHeartRate)
-                    GUILayout.Label("Heart rate sample is unreliable or no contact.", detail);
+                    accuracy += "\nUnreliable heart rate or no contact.";
+                SetText(liveDetails, accuracy);
             }
-            else GUILayout.Label(manager.IsListening(sensor.id) ? "Waiting for sensor event..." : "No sample yet.", detail);
+            else
+            {
+                SetText(liveValue, listening ? "Waiting for event..." : "No sample yet.");
+                SetText(liveDetails, "");
+            }
         }
 
-        void DrawReport()
+        void ResetScroll(int index)
         {
-            GUILayout.Label("Report includes device build and sensor metadata.", detail);
-            includeSamples = GUILayout.Toggle(includeSamples, "Include latest sensor readings (may be sensitive)");
-            if (GUILayout.Button("Save JSON", button, GUILayout.Height(40)))
-            {
-                try
-                {
-                    savedPath = GS37Diagnostics.Save(GS37Diagnostics.Capture(manager, includeSamples));
-                    status = "Saved JSON.";
-                }
-                catch (Exception e) { status = "Save failed: " + e.Message; }
-            }
-            if (GUILayout.Button("Copy JSON", button, GUILayout.Height(40)))
-            {
-                GUIUtility.systemCopyBuffer = GS37Diagnostics.ToJson(GS37Diagnostics.Capture(manager, includeSamples));
-                status = "Copied JSON text.";
-            }
-            if (GUILayout.Button("Share JSON text", button, GUILayout.Height(40)))
-                status = GS37Diagnostics.ShareText(GS37Diagnostics.Capture(manager, includeSamples))
-                    ? "Share chooser launched." : "Share unavailable. Use Save or Copy.";
-            if (!string.IsNullOrEmpty(savedPath)) GUILayout.Label(savedPath, detail);
-            GUILayout.Label("No automatic upload. Health readings are not medical measurements.", detail);
+            if (!scrolls[index].gameObject.activeInHierarchy) return;
+            Canvas.ForceUpdateCanvases();
+            scrolls[index].StopMovement();
+            scrolls[index].verticalNormalizedPosition = 1;
+        }
+
+        void SetStatus(string value)
+        {
+            SetText(statusText, value ?? "");
+        }
+
+        static void SetText(TMP_Text text, string value)
+        {
+            value = value ?? "";
+            if (text != null && text.text != value) text.text = value;
+        }
+
+        static RectTransform NewRect(string name, Transform parent)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            return (RectTransform)go.transform;
+        }
+
+        static void Stretch(RectTransform rect)
+        {
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+        }
+
+        static Image AddImage(RectTransform rect, Color color, bool raycastTarget)
+        {
+            var image = rect.gameObject.AddComponent<Image>();
+            image.color = color;
+            image.raycastTarget = raycastTarget;
+            return image;
+        }
+
+        static VerticalLayoutGroup Vertical(RectTransform rect, float spacing)
+        {
+            var layout = rect.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.spacing = spacing;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            return layout;
+        }
+
+        static RectTransform Row(RectTransform parent, string name, float height)
+        {
+            var rect = NewRect(name, parent);
+            var element = rect.gameObject.AddComponent<LayoutElement>();
+            element.minHeight = element.preferredHeight = height;
+            var layout = rect.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 5;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = true;
+            return rect;
+        }
+
+        RectTransform MakeScrollPage(RectTransform parent, int index, out ScrollRect scroll)
+        {
+            var rect = NewRect("Page " + index, parent);
+            Stretch(rect);
+            scroll = rect.gameObject.AddComponent<ScrollRect>();
+
+            var viewport = NewRect("Viewport", rect);
+            Stretch(viewport);
+            AddImage(viewport, new Color(0, 0, 0, 0), true);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var content = NewRect("Content", viewport);
+            content.anchorMin = new Vector2(0, 1);
+            content.anchorMax = Vector2.one;
+            content.pivot = new Vector2(0.5f, 1);
+            content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = Vector2.zero;
+
+            var layout = Vertical(content, 7);
+            layout.padding = new RectOffset(2, 2, 4, 10);
+            var fitter = content.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            scroll.viewport = viewport;
+            scroll.content = content;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.inertia = true;
+            scroll.scrollSensitivity = 35;
+            return content;
+        }
+
+        TMP_Text Label(RectTransform parent, string value, float size, bool bold, Color color,
+            float minHeight = 0, TextAlignmentOptions alignment = TextAlignmentOptions.TopLeft)
+        {
+            var rect = NewRect("TMP Text", parent);
+            var text = rect.gameObject.AddComponent<TextMeshProUGUI>();
+            text.font = fontAsset;
+            text.fontSize = size;
+            text.fontStyle = bold ? FontStyles.Bold : FontStyles.Normal;
+            text.color = color;
+            text.alignment = alignment;
+            text.enableAutoSizing = false;
+            text.enableWordWrapping = true;
+            text.richText = false;
+            text.raycastTarget = false;
+            text.overflowMode = TextOverflowModes.Overflow;
+            text.text = value;
+            if (minHeight > 0)
+                rect.gameObject.AddComponent<LayoutElement>().minHeight = minHeight;
+            return text;
+        }
+
+        Button MakeButton(RectTransform parent, string caption, Action action,
+            out TMP_Text label, float height = 44)
+        {
+            var rect = NewRect(caption, parent);
+            var element = rect.gameObject.AddComponent<LayoutElement>();
+            element.minHeight = element.preferredHeight = height;
+            element.flexibleWidth = 1;
+
+            var image = AddImage(rect, Surface, true);
+            var button = rect.gameObject.AddComponent<Button>();
+            button.targetGraphic = image;
+            var colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color32(225, 239, 255, 255);
+            colors.pressedColor = new Color32(163, 196, 233, 255);
+            colors.disabledColor = new Color32(130, 143, 160, 255);
+            button.colors = colors;
+            var navigation = button.navigation;
+            navigation.mode = Navigation.Mode.None;
+            button.navigation = navigation;
+            button.onClick.AddListener(() => action());
+
+            label = Label(rect, caption, 19, true, Foreground, 0, TextAlignmentOptions.Center);
+            var labelRect = label.rectTransform;
+            Stretch(labelRect);
+            labelRect.offsetMin = new Vector2(5, 2);
+            labelRect.offsetMax = new Vector2(-5, -2);
+            label.enableWordWrapping = true;
+            label.overflowMode = TextOverflowModes.Ellipsis;
+            return button;
         }
     }
 }

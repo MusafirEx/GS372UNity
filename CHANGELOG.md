@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.2
+- Replace legacy IMGUI diagnostics with a dynamically generated uGUI Canvas using TextMeshProUGUI for all text and labels.
+- High-contrast typography, larger live sensor values, touch buttons, persistent navigation and scrollable pages, with reference scaling for small watch displays.
+- Declare TMP 3.0.7 and uGUI 1.0.0 dependencies and guide users through TMP Essential Resources import.
+- Preserve device/sensor/report functionality, JSON export and the existing component script GUID.
+
 ## 0.1.0-preview.1
 - Initial Unity 2022.3 Android UPM package.
 - Enumerate Android SensorManager sensors, including vendor-provided types visible to Android apps.

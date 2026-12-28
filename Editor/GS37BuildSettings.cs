@@ -9,6 +9,17 @@ namespace MusafirEx.GS37.Editor
         [MenuItem("GameObject/GS37/Hardware Diagnostic Panel", false, 10)]
         static void CreatePanel()
         {
+            if (Resources.Load("TMP Settings") == null)
+            {
+                if (EditorUtility.DisplayDialog("GS37 TextMeshPro",
+                    "Import TMP Essential Resources before creating the diagnostic panel. After importing, run this menu item again.",
+                    "Open TMP Importer", "Cancel"))
+                {
+                    if (!EditorApplication.ExecuteMenuItem("Window/TextMeshPro/Import TMP Essential Resources"))
+                        Debug.LogWarning("Open Window > TextMeshPro > Import TMP Essential Resources manually.");
+                }
+                return;
+            }
             var go = new GameObject("GS37 Diagnostics");
             Undo.RegisterCreatedObjectUndo(go, "Create GS37 Diagnostic Panel");
             Undo.AddComponent<GS37DiagnosticPanel>(go);

@@ -2,7 +2,7 @@
 
 A Unity Package Manager (UPM) package for investigating the GS37 / S9 Ultra standalone Android smartwatch. The initial release uses documented Android APIs through Unity JNI and is also usable on other compatible Android devices. It is **not** an official GS37 SDK.
 
-**Version:** 0.1.0-preview.1  
+**Version:** 0.1.0-preview.2  
 **Unity:** 2022.3 LTS; Android 8.1 (API 27) is the initial target device assumption, not a verified firmware identification.
 
 ## Installation
@@ -16,7 +16,7 @@ https://github.com/MusafirEx/GS372UNity.git
 ## First APK (without ADB)
 
 1. Install Android Build Support, SDK/NDK and OpenJDK in Unity Hub.
-2. Open a scene and select **GameObject > GS37 > Hardware Diagnostic Panel**.
+2. Import **Window > TextMeshPro > Import TMP Essential Resources**, then open a scene and select **GameObject > GS37 > Hardware Diagnostic Panel**.
 3. Add the scene to Build Settings and switch to Android.
 4. Optionally select **Tools > GS37 > Apply recommended Android settings** (min API 27, IL2CPP, ARMv7 + ARM64, OpenGLES3, portrait). The target API is not changed.
 5. Build an APK and transfer it by Bluetooth or a trusted download link to the watch. Install using File Manager or the browser; Android may request approval for that installation source.
@@ -24,6 +24,10 @@ https://github.com/MusafirEx/GS372UNity.git
 7. Save the JSON report under Unity's persistent data directory, copy it, or explicitly share JSON text using the Android chooser. Availability of share targets and file browsing depends on firmware. Reports exclude live readings by default.
 
 No Developer Options, USB, ADB, Internet, root or firmware modification is required for the package itself. The watch must allow installation of third-party APKs.
+
+## TextMeshPro diagnostic UI
+
+The panel generates a touch-friendly uGUI Canvas with TextMeshProUGUI text, high-contrast colors, larger live sensor values and scrollable content. The package declares TextMeshPro 3.0.7 and uGUI 1.0.0 dependencies. Canvas scaling uses a 320 x 376 reference resolution for the 240 x 282 watch display. You can assign a custom SDF font in the panel Inspector; otherwise it uses TMP Essential Resources' default font. Import the essentials in the Unity project before building, including existing scenes created by preview.1. The generated UI appears in Play Mode / on-device, not as an authored edit-mode hierarchy.
 
 ## Runtime API
 
