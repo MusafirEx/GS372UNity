@@ -1,0 +1,11 @@
+{
+  "name": "MusafirEx.GS37.Editor",
+  "rootNamespace": "MusafirEx.GS37.Editor",
+  "references": [
+    "MusafirEx.GS37"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "autoReferenced": true
+}
