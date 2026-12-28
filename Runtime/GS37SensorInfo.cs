@@ -38,12 +38,11 @@ namespace MusafirEx.GS37
     public sealed class GS37SensorData
     {
         public int sensorId, type, accuracy;
-        // Android monotonic sensor time (nanoseconds), not wall-clock time.
+        // Native event timestamp in nanoseconds. Vendor firmware may use a different clock; preserve it verbatim.
         public long timestampNanoseconds;
         public float[] values;
-        public bool IsUsableHeartRate => type == GS37SensorType.HeartRate
-            && accuracy > 0 && values != null && values.Length > 0
-            && values[0] > 0 && !float.IsNaN(values[0]) && !float.IsInfinity(values[0]);
+        public bool IsUsableHeartRate => GS37Health.MetricFor(type) == GS37HealthMetric.HeartRate
+            && GS37Health.TryDecode(this, out _);
     }
 
     public enum GS37ListenResult

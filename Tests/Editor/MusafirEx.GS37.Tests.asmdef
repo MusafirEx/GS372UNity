@@ -1,0 +1,16 @@
+{
+  "name": "MusafirEx.GS37.Tests",
+  "references": [
+    "MusafirEx.GS37"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ]
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-preview.5
+- Add GS37Health decoder and measurement helpers for the observed hrs3300 heart rate, SpO2 and VP event layout, plus standard Android heart rate.
+- Distinguish missing/invalid, contact, accuracy and available states; never use placeholder zero as a measurement.
+- Show named readings and unchanged raw values together in the TMP diagnostic panel.
+- Document successful physical-device registration and observed indices; VP units and clinical accuracy remain unverified.
+- Preserve the native timestamps and existing JSON schema, reporting and listener lifecycle.
+- Add optional Edit Mode decoder tests with synthetic fixtures.
+
 ## 0.1.0-preview.4
 - Recognize observed GS37 private sensor types 65599, 65596, and 65598; preserve native IDs and raw event arrays.
 - Try the platform default sensor and FASTEST delay mode for these types, with body sensor permission, one private health measurement at a time and a 45-second foreground timeout.

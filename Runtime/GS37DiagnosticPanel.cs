@@ -335,7 +335,7 @@ namespace MusafirEx.GS37
                 "\nRange: " + sensor.maximumRange + " | Res: " + sensor.resolution +
                 "\nPower: " + sensor.powerMilliAmps + " mA | Mode: " + sensor.reportingMode +
                 "\nMin delay: " + sensor.minDelayMicroseconds + " us" +
-                (sensor.vendorHealthCandidate ? "\nPrivate health type; raw values only. Test: max 45 s." : "") +
+                (sensor.vendorHealthCandidate ? "\nPrivate health type; decoded + raw. Test: max 45 s." : "") +
                 "\nRegistration: " + sensor.lastRegistrationResult +
                 (sensor.lastRequestedDelayUs >= 0 ? "\nRequested delay: " + sensor.lastRequestedDelayUs + " us" +
                     (sensor.usedDefaultSensor ? " (default sensor)" : " (selected sensor)") : "") +
@@ -354,12 +354,29 @@ namespace MusafirEx.GS37
             {
                 var values = Array.ConvertAll(data.values ?? new float[0],
                     v => v.ToString("G5", CultureInfo.InvariantCulture));
-                SetText(liveValue, string.Join(", ", values));
-                string accuracy = (listening ? "Live" : "Last (stopped)") +
+                string raw = string.Join(", ", values);
+                string details = (listening ? "Live" : "Last (stopped)") +
                     " | Accuracy: " + data.accuracy + "\nt(ns): " + data.timestampNanoseconds;
-                if (data.type == GS37SensorType.HeartRate && !data.IsUsableHeartRate)
-                    accuracy += "\nUnreliable heart rate or no contact.";
-                SetText(liveDetails, accuracy);
+                var metric = GS37Health.MetricFor(data.type);
+                if (metric != GS37HealthMetric.Unknown)
+                {
+                    var reading = GS37Health.Decode(data);
+                    string title = metric == GS37HealthMetric.HeartRate ? "Heart rate" :
+                        metric == GS37HealthMetric.OxygenSaturation ? "SpO2" : "VP (vendor)";
+                    string value = reading.Status.ToString();
+                    if (reading.IsAvailable)
+                    {
+                        value = reading.PrimaryValue.ToString("G5", CultureInfo.InvariantCulture);
+                        if (metric == GS37HealthMetric.HeartRate) value += " bpm";
+                        else if (metric == GS37HealthMetric.OxygenSaturation) value += " %";
+                        else if (reading.HasSecondaryValue)
+                            value += " / " + reading.SecondaryValue.ToString("G5", CultureInfo.InvariantCulture);
+                    }
+                    SetText(liveValue, title + "\n" + value);
+                    details += "\nRaw: " + raw;
+                }
+                else SetText(liveValue, raw);
+                SetText(liveDetails, details);
             }
             else
             {
