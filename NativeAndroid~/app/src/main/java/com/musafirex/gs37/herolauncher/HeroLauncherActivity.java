@@ -47,10 +47,13 @@ public final class HeroLauncherActivity extends Activity {
     private static final int INK = 0xFFE8F5F4;
     private static final int MUTED = 0xFF9FBBC5;
     private static final int ACCENT = 0xFF55C9CF;
-    private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT }
+    private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT, ACTIVITY }
     private Page page = Page.HOME;
     private HeroView heroView;
     private TextView batteryLabel, defaultLabel, inputText;
+    private GS37StepCounter stepCounter;
+    private TextView heroName, activitySteps, activityDetails;
+    private Button stepButton;
     private ListView appList;
     private ScrollView activeScroll;
     private final ArrayDeque<String> inputEvents = new ArrayDeque<>();
@@ -63,10 +66,18 @@ public final class HeroLauncherActivity extends Activity {
             handler.postDelayed(this, 30000);
         }
     };
+    private final Runnable stepRefresh = new Runnable() {
+        @Override public void run() {
+            if (!resumed || (page != Page.HOME && page != Page.ACTIVITY)) return;
+            updateStepViews();
+            if (stepCounter.isCounting()) handler.postDelayed(this, 500);
+        }
+    };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         heroView = new HeroView(this);
+        stepCounter = new GS37StepCounter(this);
         showHome();
     }
 
@@ -85,17 +96,22 @@ public final class HeroLauncherActivity extends Activity {
         } else if (page == Page.SETTINGS && defaultLabel != null) {
             defaultLabel.setText(homeStatus());
         }
+        restartStepRefresh();
     }
 
     @Override protected void onPause() {
         resumed = false;
         heroView.setRunning(false);
         handler.removeCallbacks(batteryRefresh);
+        handler.removeCallbacks(stepRefresh);
+        if (stepCounter.isCounting()) stepCounter.stop("Paused; tap Start to resume");
+        updateStepViews();
         super.onPause();
     }
 
     @Override protected void onDestroy() {
         heroView.setRunning(false);
+        stepCounter.stop("Stopped");
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -108,7 +124,10 @@ public final class HeroLauncherActivity extends Activity {
         page = next;
         heroView.setRunning(false);
         handler.removeCallbacks(batteryRefresh);
+        handler.removeCallbacks(stepRefresh);
         batteryLabel = defaultLabel = inputText = null;
+        heroName = activitySteps = activityDetails = null;
+        stepButton = null;
         appList = null;
         activeScroll = null;
         LinearLayout root = new LinearLayout(this);
@@ -164,9 +183,13 @@ public final class HeroLauncherActivity extends Activity {
     }
 
     private void titleRow(LinearLayout root, String title) {
+        titleRow(root, title, this::showHome);
+    }
+
+    private void titleRow(LinearLayout root, String title, Runnable backAction) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(button("Back", this::showHome), new LinearLayout.LayoutParams(dp(64), dp(42)));
+        row.addView(button("Back", backAction), new LinearLayout.LayoutParams(dp(64), dp(42)));
         TextView label = text(title, 20, INK, true);
         label.setPadding(dp(8), 0, 0, 0);
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
@@ -211,7 +234,7 @@ public final class HeroLauncherActivity extends Activity {
         root.addView(heroView, new LinearLayout.LayoutParams(-1, 0, 1));
         heroView.setOnClickListener(v -> heroView.greet());
 
-        TextView heroName = text("SCOUT", 18, INK, true);
+        heroName = text("", 17, INK, true);
         heroName.setGravity(Gravity.CENTER);
         root.addView(heroName);
 
@@ -223,6 +246,7 @@ public final class HeroLauncherActivity extends Activity {
         root.addView(nav, navParams);
         heroView.setRunning(resumed);
         restartBatteryRefresh();
+        restartStepRefresh();
     }
 
     private void restartBatteryRefresh() {
@@ -343,9 +367,10 @@ public final class HeroLauncherActivity extends Activity {
         body.addView(defaultLabel);
         fullButton(body, "Choose default Home", this::chooseHome);
         fullButton(body, "Android Settings", () -> open(new Intent(Settings.ACTION_SETTINGS), "Settings unavailable"));
+        fullButton(body, "Activity", this::showActivity);
         fullButton(body, "Hardware", this::showHardware);
         fullButton(body, "Input test", this::showInput);
-        body.addView(text("Hero Launcher 0.1.3", 13, MUTED, false));
+        body.addView(text("Hero Launcher 0.1.4", 13, MUTED, false));
     }
 
     private void copy(String value) {
@@ -354,6 +379,68 @@ public final class HeroLauncherActivity extends Activity {
             clipboard.setPrimaryClip(ClipData.newPlainText("GS37 diagnostics", value));
             Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void showActivity() {
+        LinearLayout root = root(Page.ACTIVITY);
+        titleRow(root, "Activity", this::showSettings);
+        LinearLayout body = scrollContent(root);
+        activitySteps = text("", 31, ACCENT, true);
+        activitySteps.setGravity(Gravity.CENTER);
+        body.addView(activitySteps);
+        stepButton = button("Start", () -> {
+            if (stepCounter.isCounting()) stepCounter.stop("Stopped");
+            else if (resumed) stepCounter.start();
+            restartStepRefresh();
+        });
+        body.addView(stepButton, new LinearLayout.LayoutParams(-1, dp(44)));
+        LinearLayout sensitivity = new LinearLayout(this);
+        rowButton(sensitivity, "Less sensitive", () -> changeThreshold(0.1));
+        rowButton(sensitivity, "More sensitive", () -> changeThreshold(-0.1));
+        body.addView(sensitivity);
+        LinearLayout controls = new LinearLayout(this);
+        rowButton(controls, "Reset", () -> {
+            stepCounter.reset();
+            restartStepRefresh();
+        });
+        rowButton(controls, "Copy", () -> copy(stepSummary()));
+        body.addView(controls);
+        activityDetails = text("", 15, INK, false);
+        body.addView(activityDetails);
+        body.addView(text("Experimental step estimate. Keep the app visible; counting stops on pause. Counts reset if the app process is restarted.", 13, MUTED, false));
+        restartStepRefresh();
+    }
+
+    private void changeThreshold(double delta) {
+        GS37StepEstimator estimator = stepCounter.getEstimator();
+        double next = Math.max(0.2, Math.min(3.0,
+                Math.round((estimator.getThreshold() + delta) * 100.0) / 100.0));
+        if (next != estimator.getThreshold()) estimator.setThreshold(next);
+        restartStepRefresh();
+    }
+
+    private String stepSummary() {
+        GS37StepEstimator e = stepCounter.getEstimator();
+        return String.format(Locale.ROOT,
+                "Status: %s\nSensor: %s (type 1)\nEstimated steps: %d\nSamples: %d\nRequested rate: 25 Hz\nEst. rate: %.1f Hz\nThreshold: %.2f m/s²\nMagnitude: %.2f m/s²",
+                stepCounter.getStatus(), stepCounter.getSensorName(), e.getSteps(),
+                e.getSamples(), e.getEstimatedHz(), e.getThreshold(), e.getMagnitude());
+    }
+
+    private void updateStepViews() {
+        if (stepCounter == null) return;
+        GS37StepEstimator e = stepCounter.getEstimator();
+        if (heroName != null) heroName.setText("SCOUT  |  " + e.getSteps() + " steps");
+        if (activitySteps != null) activitySteps.setText(e.getSteps() + " steps");
+        if (stepButton != null) stepButton.setText(stepCounter.isCounting() ? "Stop" : "Start");
+        if (activityDetails != null) activityDetails.setText(stepSummary());
+    }
+
+    private void restartStepRefresh() {
+        handler.removeCallbacks(stepRefresh);
+        updateStepViews();
+        if (resumed && stepCounter.isCounting() && (page == Page.HOME || page == Page.ACTIVITY))
+            handler.postDelayed(stepRefresh, 500);
     }
 
     private void showHardware() {
@@ -432,7 +519,7 @@ public final class HeroLauncherActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (page == Page.INPUT) record("Android Back navigation callback");
-        if (page == Page.INPUT || page == Page.HARDWARE) {
+        if (page == Page.INPUT || page == Page.HARDWARE || page == Page.ACTIVITY) {
             showSettings();
         } else if (page != Page.HOME) {
             showHome();
