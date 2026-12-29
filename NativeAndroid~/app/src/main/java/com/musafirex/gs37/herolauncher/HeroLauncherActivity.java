@@ -1,5 +1,6 @@
 package com.musafirex.gs37.herolauncher;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -13,6 +14,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -51,7 +53,9 @@ public final class HeroLauncherActivity extends Activity {
     private Page page = Page.HOME;
     private HeroView heroView;
     private TextView batteryLabel, defaultLabel, inputText;
+    private static final int STEP_PERMISSION_REQUEST = 371;
     private GS37StepCounter stepCounter;
+    private boolean notificationPermissionAsked, startAfterPermission;
     private TextView heroName, activitySteps, activityDetails;
     private Button stepButton;
     private ListView appList;
@@ -70,14 +74,14 @@ public final class HeroLauncherActivity extends Activity {
         @Override public void run() {
             if (!resumed || (page != Page.HOME && page != Page.ACTIVITY)) return;
             updateStepViews();
-            if (stepCounter.isCounting()) handler.postDelayed(this, 500);
+            if (stepCounter.isCounting() || stepCounter.isTransitioning()) handler.postDelayed(this, 500);
         }
     };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         heroView = new HeroView(this);
-        stepCounter = new GS37StepCounter(this);
+        stepCounter = GS37StepCounter.shared(this);
         showHome();
     }
 
@@ -96,6 +100,7 @@ public final class HeroLauncherActivity extends Activity {
         } else if (page == Page.SETTINGS && defaultLabel != null) {
             defaultLabel.setText(homeStatus());
         }
+        startIfPermissionReady();
         restartStepRefresh();
     }
 
@@ -104,14 +109,14 @@ public final class HeroLauncherActivity extends Activity {
         heroView.setRunning(false);
         handler.removeCallbacks(batteryRefresh);
         handler.removeCallbacks(stepRefresh);
-        if (stepCounter.isCounting()) stepCounter.stop("Paused; tap Start to resume");
-        updateStepViews();
+        // Only UI polling stops when the display goes dark or another app opens.
+        // The user-started foreground service owns the sensor subscription.
         super.onPause();
     }
 
     @Override protected void onDestroy() {
         heroView.setRunning(false);
-        stepCounter.stop("Stopped");
+        // Activity teardown must not terminate an ongoing service session.
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -370,7 +375,7 @@ public final class HeroLauncherActivity extends Activity {
         fullButton(body, "Activity", this::showActivity);
         fullButton(body, "Hardware", this::showHardware);
         fullButton(body, "Input test", this::showInput);
-        body.addView(text("Hero Launcher 0.1.4", 13, MUTED, false));
+        body.addView(text("Hero Launcher 0.1.5", 13, MUTED, false));
     }
 
     private void copy(String value) {
@@ -389,8 +394,8 @@ public final class HeroLauncherActivity extends Activity {
         activitySteps.setGravity(Gravity.CENTER);
         body.addView(activitySteps);
         stepButton = button("Start", () -> {
-            if (stepCounter.isCounting()) stepCounter.stop("Stopped");
-            else if (resumed) stepCounter.start();
+            if (stepCounter.isCounting()) GS37StepService.requestStop(this);
+            else if (resumed && !stepCounter.isTransitioning()) startStepSession();
             restartStepRefresh();
         });
         body.addView(stepButton, new LinearLayout.LayoutParams(-1, dp(44)));
@@ -407,7 +412,49 @@ public final class HeroLauncherActivity extends Activity {
         body.addView(controls);
         activityDetails = text("", 15, INK, false);
         body.addView(activityDetails);
-        body.addView(text("Experimental step estimate. Keep the app visible; counting stops on pause. Counts reset if the app process is restarted.", 13, MUTED, false));
+        body.addView(text("Tracking can continue with the screen off. Tap Stop when finished to save battery. Counts reset if Android kills the app process.", 13, MUTED, false));
+        restartStepRefresh();
+    }
+
+    private void startStepSession() {
+        ArrayList<String> needed = new ArrayList<>();
+        // API 34+ health foreground services need a qualifying permission.
+        // The tested Android 8.1 unit needs no runtime permission for raw acceleration.
+        if (Build.VERSION.SDK_INT >= 34 &&
+                checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACTIVITY_RECOGNITION);
+        }
+        if (Build.VERSION.SDK_INT >= 33 && !notificationPermissionAsked &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionAsked = true;
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (!needed.isEmpty()) {
+            requestPermissions(needed.toArray(new String[0]), STEP_PERMISSION_REQUEST);
+        } else {
+            GS37StepService.requestStart(this);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != STEP_PERMISSION_REQUEST) return;
+        if (Build.VERSION.SDK_INT >= 34 &&
+                checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) {
+            if (!stepCounter.isCounting()) stepCounter.stop("Activity recognition permission required");
+            restartStepRefresh();
+            return;
+        }
+        // Notification permission is optional; Android may hide the notification
+        // in the shade if denied, but the service remains user-stop-able in the app.
+        startAfterPermission = true;
+        startIfPermissionReady();
+    }
+
+    private void startIfPermissionReady() {
+        if (!startAfterPermission || !resumed) return;
+        startAfterPermission = false;
+        if (page == Page.ACTIVITY) GS37StepService.requestStart(this);
         restartStepRefresh();
     }
 
@@ -422,8 +469,9 @@ public final class HeroLauncherActivity extends Activity {
     private String stepSummary() {
         GS37StepEstimator e = stepCounter.getEstimator();
         return String.format(Locale.ROOT,
-                "Status: %s\nSensor: %s (type 1)\nEstimated steps: %d\nSamples: %d\nRequested rate: 25 Hz\nEst. rate: %.1f Hz\nThreshold: %.2f m/s²\nMagnitude: %.2f m/s²",
-                stepCounter.getStatus(), stepCounter.getSensorName(), e.getSteps(),
+                "Status: %s\nCPU wake lock: %s\nSensor: %s (type 1)\nEstimated steps: %d\nSamples: %d\nRequested rate: 25 Hz\nEst. rate: %.1f Hz\nThreshold: %.2f m/s²\nMagnitude: %.2f m/s²",
+                stepCounter.getStatus(), stepCounter.isWakeLockHeld() ? "Held" : "Released",
+                stepCounter.getSensorName(), e.getSteps(),
                 e.getSamples(), e.getEstimatedHz(), e.getThreshold(), e.getMagnitude());
     }
 
@@ -432,14 +480,17 @@ public final class HeroLauncherActivity extends Activity {
         GS37StepEstimator e = stepCounter.getEstimator();
         if (heroName != null) heroName.setText("SCOUT  |  " + e.getSteps() + " steps");
         if (activitySteps != null) activitySteps.setText(e.getSteps() + " steps");
-        if (stepButton != null) stepButton.setText(stepCounter.isCounting() ? "Stop" : "Start");
+        if (stepButton != null) {
+            stepButton.setEnabled(!stepCounter.isTransitioning());
+            stepButton.setText(stepCounter.isTransitioning() ? "Please wait" : stepCounter.isCounting() ? "Stop" : "Start");
+        }
         if (activityDetails != null) activityDetails.setText(stepSummary());
     }
 
     private void restartStepRefresh() {
         handler.removeCallbacks(stepRefresh);
         updateStepViews();
-        if (resumed && stepCounter.isCounting() && (page == Page.HOME || page == Page.ACTIVITY))
+        if (resumed && (stepCounter.isCounting() || stepCounter.isTransitioning()) && (page == Page.HOME || page == Page.ACTIVITY))
             handler.postDelayed(stepRefresh, 500);
     }
 

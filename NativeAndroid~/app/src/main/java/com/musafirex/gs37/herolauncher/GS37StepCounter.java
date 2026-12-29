@@ -9,33 +9,50 @@ import android.os.Handler;
 import android.os.Looper;
 
 /**
- * Explicit, foreground-only accelerometer subscription for GS37.
- * Owned by the Activity; registration, events, UI reads and cleanup use the main looper.
+ * Explicit foreground-service accelerometer subscription for GS37.
+ * One process-local session, shared by the Activity and service; all access is serial on the main looper.
  */
 final class GS37StepCounter {
     static final int REQUESTED_DELAY_US = 40_000; // requested 25 Hz, hardware may differ
+    private static GS37StepCounter instance;
     private final SensorManager manager;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final GS37StepEstimator estimator = new GS37StepEstimator();
     private SensorEventListener activeListener;
     private long samplesAtStart;
+    private String transition;
+    private boolean wakeLockHeld;
     private String idleStatus = "Stopped";
     private String sensorName = "Accelerometer (type 1)";
 
-    GS37StepCounter(Context context) {
-        manager = (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
+    private GS37StepCounter(Context context) {
+        manager = (SensorManager) context.getApplicationContext().getSystemService(Context.SENSOR_SERVICE);
     }
+
+    /** Call only on the main looper, as used by the Activity and Service. */
+    static GS37StepCounter shared(Context context) {
+        if (instance == null) instance = new GS37StepCounter(context);
+        return instance;
+    }
+
+    boolean isTransitioning() { return transition != null; }
+    void setTransition(String status) { transition = status; }
+    void clearTransition() { transition = null; }
+    boolean isWakeLockHeld() { return wakeLockHeld; }
+    void setWakeLockHeld(boolean held) { wakeLockHeld = held; }
 
     GS37StepEstimator getEstimator() { return estimator; }
     boolean isCounting() { return activeListener != null; }
     String getSensorName() { return sensorName; }
 
     String getStatus() {
+        if (transition != null) return transition;
         if (!isCounting()) return idleStatus;
         return estimator.getSamples() > samplesAtStart ? "Counting (estimate)" : "Waiting for sensor samples";
     }
 
     boolean start() {
+        clearTransition();
         if (isCounting()) return true;
         if (manager == null) {
             idleStatus = "SensorManager unavailable";
@@ -81,6 +98,7 @@ final class GS37StepCounter {
         SensorEventListener previous = activeListener;
         activeListener = null; // invalidate queued callbacks before unregistering
         idleStatus = reason;
+        clearTransition();
         if (manager != null && previous != null) {
             try {
                 manager.unregisterListener(previous);
