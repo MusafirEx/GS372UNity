@@ -1,4 +1,4 @@
-# GS37 HeroLauncher — Native Android 0.1.2
+# GS37 HeroLauncher — Native Android 0.1.3
 
 This is the native Android companion to the Unity package in this repository. It is a separate Java/Gradle application; it does not require Unity, Android Studio, AndroidX, or any game engine. Its source folder ends in `~` to keep native implementation files outside Unity's package asset import.
 
@@ -24,12 +24,11 @@ The tested hardware has a combined Power/Screen/Home button and a rotary dial wh
 
 The tested GS37 emits `KEYCODE_DPAD_UP` (scan 103) and `KEYCODE_DPAD_DOWN` (scan 108) when rotating its dial, `KEYCODE_BACK` for short Back, and `KEYCODE_F9` (scan 67) when Back is held and the firmware starts screenshot capture. Repeats increase while held. These observations apply to the tested firmware; other variants may differ.
 
-### Screenshot protection (0.1.2)
+### Screenshots and long Back (0.1.3)
 
-- The launcher sets Android's `FLAG_SECURE` on its Activity window from creation, to prevent normal screen captures and non-secure display mirroring from exposing launcher content.
-- All F9 events delivered to the launcher are consumed (down, repeats and up). Input test retains down/repeat events with `[consumed]`, including F9 received after a Back callback navigates away. Short Back navigation and other input paths are unchanged.
-- This is app-window protection, not a device-wide screenshot toggle. Vendor firmware may still intercept the shortcut before the app, show a screenshot notification, save a blank capture, or implement privileged capture differently. External apps and Android Settings are not protected by this Activity flag.
-- On the watch, open Input test, hold Back, check the F9 log and repeat count, and verify the screenshot is rejected or contains no launcher content. Also test on Home and with short Back. Physical-device validation remains pending.
+- Long Back/F9 is reserved for the GS37 firmware's standard screenshot action; HeroLauncher does not bind or consume it.
+- The Activity no longer sets `FLAG_SECURE`, so normal Android screenshot and screen-sharing behavior is available subject to device policy. Input test logs app-visible key events without taking ownership of the screenshot shortcut.
+- Short Back navigation, rotary scrolling and Power/Home handling are unchanged. Verify on the physical watch that a long Back captures the launcher and short Back still navigates correctly.
 
 ## Build in GitHub Actions
 
@@ -69,7 +68,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 The Unity UPM root and the native application have independent versions and build pipelines. Keep firmware findings consistent across implementations; do not copy physiological values from private diagnostic reports into the source tree.
 
-| Capability | Unity (root) | Native 0.1.2 |
+| Capability | Unity (root) | Native 0.1.3 |
 | --- | --- | --- |
 | Sensor IDs and scan | `Runtime/GS37SensorInfo.cs`, `GS37SensorManager.cs` | `GS37SensorCatalog.java` (metadata) |
 | HEART_RATE 65599, SPO2 65596, VP 65598 | `GS37Health.cs` | Constants/reference only; decoding and runtime sampling not ported yet |
@@ -83,6 +82,7 @@ See [root README](../README.md) for detailed sensor semantics and Unity APIs. Bu
 
 - 0.1.0: Launcher feasibility and input/sensor discovery.
 - 0.1.1: Context-aware standard Back/drawer action and standard rotary scrolling.
-- 0.1.2: Consume app-visible F9 long-Back screenshot events and secure launcher window content.
+- 0.1.2: Experimental screenshot blocking (superseded).
+- 0.1.3: Restore native screenshot access; leave long Back/F9 to Android.
 - Next: Native sensor live streams, step estimator port, saved hero progression, population of an original hero asset library.
 - Later: optional foreground activity tracking with appropriate lifecycle and battery tests.
