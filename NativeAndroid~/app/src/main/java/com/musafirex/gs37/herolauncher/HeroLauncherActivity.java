@@ -388,7 +388,7 @@ public final class HeroLauncherActivity extends Activity {
         fullButton(body, "Activity", this::showActivity);
         fullButton(body, "Hardware", this::showHardware);
         fullButton(body, "Input test", this::showInput);
-        body.addView(text("Hero Launcher 0.1.6", 13, MUTED, false));
+        body.addView(text("Hero Launcher 0.1.7 • " + BuildConfig.DIM_ID, 13, MUTED, false));
     }
 
     private void copy(String value) {
@@ -548,7 +548,17 @@ public final class HeroLauncherActivity extends Activity {
         GS37ActivityEngine e = stepCounter.getEngine();
         int daily = stepCounter.getDailySteps();
         boolean workout = e.isTraining();
-        if (heroName != null) heroName.setText("SCOUT  |  " + daily + " steps");
+        GS37HeroProgress hero = stepCounter.getHero();
+        if (heroName != null) {
+            if (hero == null) heroName.setText(BuildConfig.DIM_ID + " | Save unavailable\n" + daily + " steps");
+            else {
+                long next = hero.nextMilestone();
+                heroName.setText(hero.name() + " | " + BuildConfig.DIM_ID + " • P" + hero.phase()
+                        + "\n" + hero.energy() + (next < 0 ? " energy" : "/" + next + " energy")
+                        + " | " + daily + " steps");
+                heroView.setPhase(hero.phase());
+            }
+        }
         if (dailyStepsLabel != null) dailyStepsLabel.setText("Today: " + daily + " steps");
         GS37ActivityEngine.Mode displayed = workout ? e.mode() : selectedMode;
         if (workoutHint != null) workoutHint.setText(displayed.hint + (displayed.isSteps() ? "" : " (Experimental)"));
@@ -571,7 +581,7 @@ public final class HeroLauncherActivity extends Activity {
         if (exportButton != null) exportButton.setEnabled(!workout && stepCounter.getRecordFile().isFile());
         if (lessButton != null) lessButton.setEnabled(!workout && selectedMode.isSteps());
         if (moreButton != null) moreButton.setEnabled(!workout && selectedMode.isSteps());
-        if (activityDetails != null) activityDetails.setText(stepSummary());
+        if (activityDetails != null) activityDetails.setText(stepSummary() + "\nDIM: " + BuildConfig.DIM_ID + "\nHero save: " + stepCounter.getHeroSaveStatus());
     }
 
     private void restartStepRefresh() {

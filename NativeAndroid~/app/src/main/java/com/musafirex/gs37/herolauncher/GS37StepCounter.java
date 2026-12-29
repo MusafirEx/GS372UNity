@@ -26,6 +26,10 @@ final class GS37StepCounter {
     private final SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final GS37ActivityEngine engine;
+    private GS37HeroSave heroSave;
+    private GS37HeroProgress hero;
+    private boolean heroDirty;
+    private String heroSaveStatus = "Loading";
     private SensorEventListener activeListener;
     private String transition, idleStatus = "Waiting for daily tracking", sensorName = "Accelerometer";
     private boolean wakeLockHeld;
@@ -38,6 +42,7 @@ final class GS37StepCounter {
         @Override public void run() {
             if (!isCounting()) return;
             saveDaily();
+            saveHero();
             handler.postDelayed(this, 5000);
         }
     };
@@ -50,6 +55,14 @@ final class GS37StepCounter {
         engine = new GS37ActivityEngine(prefs.getString("date", today), prefs.getInt("steps", 0));
         engine.rollDay(today);
         engine.setSensitivity(prefs.getFloat("sensitivity", 0.65f));
+        try {
+            heroSave = new GS37HeroSave(this.context, BuildConfig.DIM_ID);
+            hero = heroSave.loadOrCreate();
+            heroSaveStatus = "Saved";
+        } catch (Exception ex) {
+            // Never replace an unreadable save or reward unsaved progression.
+            heroSaveStatus = "Save unavailable: " + ex.getClass().getSimpleName();
+        }
     }
 
     static GS37StepCounter shared(Context context) {
@@ -69,6 +82,26 @@ final class GS37StepCounter {
     String getSensorName() { return sensorName; }
     int getDailySteps() { engine.rollDay(LocalDate.now().toString()); return engine.dailySteps(); }
     GS37ActivityEngine getEngine() { return engine; }
+    GS37HeroProgress getHero() { return hero; }
+    String getHeroSaveStatus() { return heroSaveStatus; }
+    private void saveHero() {
+        if (hero == null || !heroDirty) return;
+        try {
+            heroSave.save(hero);
+            heroDirty = false;
+            heroSaveStatus = "Saved";
+        } catch (Exception ex) {
+            heroSaveStatus = "Save retry: " + ex.getClass().getSimpleName();
+        }
+    }
+    private void rewardHero(int steps, int reps) {
+        if (hero == null || (steps <= 0 && reps <= 0)) return;
+        int oldPhase = hero.phase();
+        hero.reward(steps, reps);
+        heroDirty = true;
+        heroSaveStatus = "Pending save";
+        if (hero.phase() != oldPhase) saveHero();
+    }
     long getSamples() { return samples; }
     double getRate() { return rate; }
     double getMagnitude() { return magnitude; }
@@ -127,6 +160,7 @@ final class GS37StepCounter {
         workoutEndNanos = SystemClock.elapsedRealtimeNanos();
         if (recording != null) closeRecording("CSV saved: " + recordedRows + " samples");
         saveDaily();
+        saveHero();
     }
 
     private void closeRecording(String status) {
@@ -179,7 +213,10 @@ final class GS37StepCounter {
                     samples++;
                     magnitude = Math.sqrt((double)x*x + (double)y*y + (double)z*z);
                     engine.rollDay(LocalDate.now().toString());
-                    engine.push(x,y,z,ns);
+                    int before = engine.count();
+                    int delta = engine.push(x,y,z,ns);
+                    int reps = engine.isTraining() && !engine.mode().isSteps() ? Math.max(0, engine.count()-before) : 0;
+                    rewardHero(delta, reps);
                     if (engine.isTraining()) writeSample(x,y,z,ns);
                 }
                 @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
@@ -206,6 +243,7 @@ final class GS37StepCounter {
         handler.removeCallbacks(saveTick);
         stopWorkout();
         saveDaily();
+        saveHero();
         if (manager != null && previous != null)
             try { manager.unregisterListener(previous); } catch (RuntimeException ignored) {}
     }

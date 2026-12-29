@@ -1,4 +1,4 @@
-# GS37 HeroLauncher — Native Android 0.1.6
+# GS37 HeroLauncher — Native Android 0.1.7
 
 This is the native Android companion to the Unity package in this repository. It is a separate Java/Gradle application; it does not require Unity, Android Studio, AndroidX, or any game engine. Its source folder ends in `~` to keep native implementation files outside Unity's package asset import.
 
@@ -61,6 +61,14 @@ Build regression tests include synthetic stationary/noise, walking and running c
 
 Implementation: `GS37StepService.java`, `GS37BootReceiver.java`, `GS37StepCounter.java`, `GS37ActivityEngine.java`, `GS37StepEstimator.java`, `GS37RepEstimator.java`. No VitalWear code, firmware, DIM assets, or Wear OS libraries are imported.
 
+## DIM086 original companion trial (0.1.7)
+
+Only the dim086 trial pack is enabled, sharing the application ID from previous releases. The build includes six original visually distinct companion forms with two idle frames apiece. It does not bundle the repository's third-party Texture2D folder or official evolution charts. The original trial progression uses 1 energy per newly confirmed step and 2 per non-step workout rep. Milestones are 0, 30, 100, 250, 500 and 1,000 energy. No battle system is implemented yet.
+
+Private progress is stored in `files/Heroes/dim086.dat` using AES-GCM with a separate Android Keystore key and authenticated DIM ID. Global daily counts remain separate. No import/export is provided. The app does not overwrite unreadable saves; a status is displayed in Activity diagnostics. Abrupt process death can lose pending unsaved energy (normally flushed every five seconds, on phase change and on orderly stop). The GS37 firmware's Keystore must be tested. App updates with identical signing identity preserve saves; uninstall/clear data deletes them.
+
+`gradle -Pgs37Dim=dim086 :app:assembleDebug` builds the sole current pack. The tagged trial prerelease can be published through the workflow. The original sprite files are in `app/src/packs/dim086/assets/hero/phase_XX/`.
+
 ## Build in GitHub Actions
 
 1. Open the repository's **Actions** tab.
@@ -99,7 +107,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 The Unity UPM root and the native application have independent versions and build pipelines. Keep firmware findings consistent across implementations; do not copy physiological values from private diagnostic reports into the source tree.
 
-| Capability | Unity (root) | Native 0.1.6 |
+| Capability | Unity (root) | Native 0.1.7 |
 | --- | --- | --- |
 | Sensor IDs and scan | `Runtime/GS37SensorInfo.cs`, `GS37SensorManager.cs` | `GS37SensorCatalog.java` (metadata) |
 | HEART_RATE 65599, SPO2 65596, VP 65598 | `GS37Health.cs` | Constants/reference only; decoding and runtime sampling not ported yet |
@@ -119,3 +127,5 @@ See [root README](../README.md) for detailed sensor semantics and Unity APIs. Bu
 - 0.1.5: User-started foreground service and partial wake lock for screen-off tracking; no algorithm retuning.
 - Next: Native health sensor live streams, saved hero progression, population of an original hero asset library.
 - 0.1.6: Automatic local-date daily steps; manually selected workouts, screen-off service, optional CSV and synthetic regression tests. Device calibration/battery tests pending.
+
+- 0.1.7: DIM086 original six-phase prototype, per-DIM encrypted offline save, small pack-specific assets and GitHub prerelease publishing.

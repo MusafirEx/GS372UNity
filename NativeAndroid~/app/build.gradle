@@ -2,6 +2,9 @@ plugins {
     id 'com.android.application'
 }
 
+// One original content pack per build. Other pack IDs may be enabled after adding their own content.
+def dimId = providers.gradleProperty("gs37Dim").getOrElse("dim086")
+if (dimId != "dim086") throw new GradleException("Only dim086 trial content is implemented")
 android {
     namespace 'com.musafirex.gs37.herolauncher'
     compileSdk 35
@@ -11,9 +14,13 @@ android {
         applicationId 'com.musafirex.gs37.herolauncher'
         minSdk 27
         targetSdk 35
-        versionCode 7
-        versionName '0.1.6'
+        versionCode 8
+        versionName '0.1.7'
+        buildConfigField 'String', 'DIM_ID', '"' + dimId + '"'
     }
+
+    buildFeatures { buildConfig true }
+    sourceSets { main.assets.srcDir("src/packs/${dimId}/assets") }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

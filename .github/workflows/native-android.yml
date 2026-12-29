@@ -7,6 +7,10 @@ on:
         description: Build with the repository owner's release signing secrets
         type: boolean
         default: false
+      publish_trial:
+        description: Publish dim086 v0.1.7 trial to GitHub Releases
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -31,16 +35,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Test native step and activity estimators (JVM)
+      - name: Test native step, activity and hero progression (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/gs37-step-test"
           javac --release 8 -d "$RUNNER_TEMP/gs37-step-test" \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37StepEstimator.java \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37ActivityEngine.java \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37RepEstimator.java \
-            tests/GS37StepEstimatorTest.java tests/GS37ActivityEngineTest.java
+            app/src/main/java/com/musafirex/gs37/herolauncher/GS37HeroProgress.java \
+            tests/GS37StepEstimatorTest.java tests/GS37ActivityEngineTest.java tests/GS37HeroProgressTest.java
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37StepEstimatorTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37ActivityEngineTest
+          java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37HeroProgressTest
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -52,7 +58,7 @@ jobs:
       - name: Build debug APK
         if: ${{ !inputs.signed_release }}
         run: |
-          gradle --no-daemon :app:assembleDebug
+          gradle --no-daemon -Pgs37Dim=dim086 :app:assembleDebug
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
       - name: Build signed release APK
         if: ${{ inputs.signed_release }}
@@ -71,7 +77,7 @@ jobs:
           trap 'rm -f "$GS37_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$GS37_KEYSTORE_PATH"
           unset KEYSTORE_BASE64
-          gradle --no-daemon :app:assembleRelease
+          gradle --no-daemon -Pgs37Dim=dim086 :app:assembleRelease
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -79,3 +85,38 @@ jobs:
           name: GS37HeroLauncher-APK
           path: NativeAndroid~/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
+
+  publish-dim086-trial:
+    needs: build
+    if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-dim086-trial]')) || (github.event_name == 'workflow_dispatch' && inputs.publish_trial) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified APK
+        uses: actions/download-artifact@v4
+        with:
+          name: GS37HeroLauncher-APK
+          path: apk
+      - name: Publish trial prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find apk -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" GS37-dim086-v0.1.7.apk
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('GS37-dim086-v0.1.7.apk') as apk:
+              names = apk.namelist()
+              assert not any('Texture2D/' in name for name in names)
+              for phase in range(1,7):
+                  for frame in range(2):
+                      assert f'assets/hero/phase_{phase:02d}/idle_{frame:03d}.png' in names
+              print('One original pack; all twelve sprite frames verified.')
+          PY
+          gh release create native-v0.1.7-dim086-trial GS37-dim086-v0.1.7.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "GS37 DIM086 trial v0.1.7" \
+            --notes "Original six-phase companion prototype. Daily step counting and manual workouts award energy. Per-DIM encrypted private save. No official game assets or evolution charts are bundled. Debug signing may differ across builds; do not uninstall if preserving saves. Physical GS37 testing pending."

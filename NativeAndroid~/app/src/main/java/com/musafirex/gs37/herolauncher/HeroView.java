@@ -19,8 +19,13 @@ final class HeroView extends View {
     private final RectF dest = new RectF();
     private final List<Bitmap> frames = new ArrayList<>();
     private boolean running;
+    private int phase = 1;
+    void setPhase(int value) {
+        int next = Math.max(1, Math.min(6, value));
+        if (next != phase) { phase = next; loadFrames(); invalidate(); }
+    }
     private long waveUntil;
-    private static final int INTERVAL_MS = 83; // about 12 fps, only when visible
+    private static final int INTERVAL_MS = 250; // lightweight two-frame idle animation
 
     HeroView(Context context) {
         super(context);
@@ -30,14 +35,21 @@ final class HeroView extends View {
     }
 
     private void loadFrames() {
-        // Bound frame count and downsample oversized art to limit memory on the 32-bit watch.
+        // Decode only the selected phase from this build pack. Retire old phase bitmaps.
+        for (Bitmap frame : frames) frame.recycle();
+        frames.clear();
         try {
-            String[] names = getContext().getAssets().list("hero");
+            String folder = String.format(java.util.Locale.ROOT, "hero/phase_%02d", phase);
+            String[] names = getContext().getAssets().list(folder);
+            if (names == null || names.length == 0) {
+                folder = "hero"; // optional original generic fallback
+                names = getContext().getAssets().list(folder);
+            }
             if (names == null) return;
             Arrays.sort(names);
             for (String name : names) {
                 if (frames.size() >= 24 || !name.matches("idle_[0-9]+\\.png")) continue;
-                String path = "hero/" + name;
+                String path = folder + "/" + name;
                 BitmapFactory.Options bounds = new BitmapFactory.Options();
                 bounds.inJustDecodeBounds = true;
                 try (InputStream input = getContext().getAssets().open(path)) {
@@ -114,7 +126,9 @@ final class HeroView extends View {
     private void drawPlaceholder(Canvas c, boolean greeting) {
         // Original simple geometric scout character; intentionally a replaceable design placeholder.
         paint.setAntiAlias(false);
-        int outline = 0xFF091522, teal = 0xFF258B9D, light = 0xFF97E7DC;
+        int outline = 0xFF091522;
+        int[] colors = {0xFF465F73, 0xFF258B9D, 0xFF2586C8, 0xFF695DC2, 0xFFBA7630, 0xFFBB9A31};
+        int teal = colors[phase-1], light = 0xFFDDFFF2;
         rectangle(c, outline, 47, 20, 113, 75);
         rectangle(c, teal, 51, 24, 109, 70);
         rectangle(c, light, 61, 28, 99, 37);
