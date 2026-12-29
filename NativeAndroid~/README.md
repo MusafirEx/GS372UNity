@@ -1,4 +1,4 @@
-# GS37 HeroLauncher — Native Android 0.1.0
+# GS37 HeroLauncher — Native Android 0.1.1
 
 This is the native Android companion to the Unity package in this repository. It is a separate Java/Gradle application; it does not require Unity, Android Studio, AndroidX, or any game engine. Its source folder ends in `~` to keep native implementation files outside Unity's package asset import.
 
@@ -12,6 +12,17 @@ This is the native Android companion to the Unity package in this repository. It
 - No INTERNET permission, automatic upload, background collection, forced default launcher, root, or USB requirement.
 
 The hero is a replaceable placeholder, not a completed RPG character or gameplay system. Add your own transparent sprite images as `app/src/main/assets/hero/idle_000.png`, `idle_001.png`, etc. Up to 24 decoded frames are used and large images are downsampled. The animation requests about 12 FPS only while the Home view is visible and focused.
+
+## Physical controls (GS37)
+
+The tested hardware has a combined Power/Screen/Home button and a rotary dial which can be pressed (Back or app drawer depending on the current system screen).
+
+- Power, screen on/off, and Home remain controlled by Android. They are not intercepted.
+- With Hero Launcher selected as the default Home app, a normal Android Back event opens the app drawer from Home; Back from the drawer returns to Home. Back from Hardware/Input returns to Settings. In ordinary app mode, Back from Home exits normally.
+- Standard Android rotary encoder `ACTION_SCROLL` / `AXIS_SCROLL` events scroll the app list and settings/hardware pages. Vendor-specific keycodes or rotary direction are not assumed; test both directions.
+- In Input test rotate clockwise/counterclockwise, then press the dial. If the press navigates back, reopen Input test: the recent log is retained until the process ends or Clear is tapped. Copy the log for analysis. System-reserved buttons may not be delivered to the app.
+
+These are provisional mappings based on Android standard events, not a verified GS37 firmware key mapping.
 
 ## Build in GitHub Actions
 
@@ -51,12 +62,12 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 The Unity UPM root and the native application have independent versions and build pipelines. Keep firmware findings consistent across implementations; do not copy physiological values from private diagnostic reports into the source tree.
 
-| Capability | Unity (root) | Native 0.1.0 |
+| Capability | Unity (root) | Native 0.1.1 |
 | --- | --- | --- |
 | Sensor IDs and scan | `Runtime/GS37SensorInfo.cs`, `GS37SensorManager.cs` | `GS37SensorCatalog.java` (metadata) |
 | HEART_RATE 65599, SPO2 65596, VP 65598 | `GS37Health.cs` | Constants/reference only; decoding and runtime sampling not ported yet |
 | Accelerometer-based steps | `GS37StepEstimator.cs`, `GS37StepCounter.cs` | Planned; use Unity algorithm and physical-device calibration as references |
-| Rotary dial/back button | Not mapped | Input test captures app-visible events; mapping not assumed |
+| Rotary dial/back button | Not mapped | Input test plus provisional standard Back/rotary handling; vendor mapping not assumed |
 | Launcher | Unity diagnostic panel only | Home registration, app drawer, native hero view |
 
 See [root README](../README.md) for detailed sensor semantics and Unity APIs. Build and test the native APK on the actual watch before enabling the default Home role. Android 8.1 vendor firmware may intercept physical buttons, have a restricted Home picker, or prevent changing the launcher. The system's lock screen and system navigation are not replaced.
@@ -64,5 +75,6 @@ See [root README](../README.md) for detailed sensor semantics and Unity APIs. Bu
 ## Development milestones
 
 - 0.1.0: Launcher feasibility and input/sensor discovery.
+- 0.1.1: Context-aware standard Back/drawer action and standard rotary scrolling.
 - Next: Native sensor live streams, step estimator port, saved hero progression, population of an original hero asset library.
 - Later: optional foreground activity tracking with appropriate lifecycle and battery tests.

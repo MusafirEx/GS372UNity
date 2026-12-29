@@ -18,10 +18,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewConfiguration;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.ImageView;
@@ -49,6 +51,8 @@ public final class HeroLauncherActivity extends Activity {
     private Page page = Page.HOME;
     private HeroView heroView;
     private TextView batteryLabel, defaultLabel, inputText;
+    private ListView appList;
+    private ScrollView activeScroll;
     private final ArrayDeque<String> inputEvents = new ArrayDeque<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean resumed;
@@ -105,6 +109,8 @@ public final class HeroLauncherActivity extends Activity {
         heroView.setRunning(false);
         handler.removeCallbacks(batteryRefresh);
         batteryLabel = defaultLabel = inputText = null;
+        appList = null;
+        activeScroll = null;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
@@ -169,6 +175,7 @@ public final class HeroLauncherActivity extends Activity {
 
     private LinearLayout scrollContent(LinearLayout root) {
         ScrollView scroll = new ScrollView(this);
+        activeScroll = scroll;
         scroll.setFillViewport(false);
         LinearLayout contents = new LinearLayout(this);
         contents.setOrientation(LinearLayout.VERTICAL);
@@ -265,6 +272,7 @@ public final class HeroLauncherActivity extends Activity {
         List<AppEntry> apps = listApps();
         if (apps.isEmpty()) root.addView(text("No launchable apps found.", 16, MUTED, false));
         ListView list = new ListView(this);
+        appList = list;
         list.setDivider(null);
         list.setAdapter(new BaseAdapter() {
             @Override public int getCount() { return apps.size(); }
@@ -301,12 +309,15 @@ public final class HeroLauncherActivity extends Activity {
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
-    private String homeStatus() {
+    private boolean isDefaultHome() {
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         ResolveInfo selected = getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
         return selected != null && selected.activityInfo != null &&
-            getPackageName().equals(selected.activityInfo.packageName)
-            ? "Default Home: Hero Launcher" : "Default Home: other or not selected";
+            getPackageName().equals(selected.activityInfo.packageName);
+    }
+
+    private String homeStatus() {
+        return isDefaultHome() ? "Default Home: Hero Launcher" : "Default Home: other or not selected";
     }
 
     private void chooseHome() {
@@ -334,7 +345,7 @@ public final class HeroLauncherActivity extends Activity {
         fullButton(body, "Android Settings", () -> open(new Intent(Settings.ACTION_SETTINGS), "Settings unavailable"));
         fullButton(body, "Hardware", this::showHardware);
         fullButton(body, "Input test", this::showInput);
-        body.addView(text("Hero Launcher 0.1.0", 13, MUTED, false));
+        body.addView(text("Hero Launcher 0.1.1", 13, MUTED, false));
     }
 
     private void copy(String value) {
@@ -362,7 +373,7 @@ public final class HeroLauncherActivity extends Activity {
         rowButton(actions, "Clear", () -> { inputEvents.clear(); refreshInput(); });
         root.addView(actions);
         LinearLayout body = scrollContent(root);
-        body.addView(text("Rotate the dial or press a button. System-reserved events may not reach this app.",
+        body.addView(text("Rotate the dial in both directions; press it once. Back still returns to Settings: reopen Input test to copy the retained log. Power and Home may be handled by Android.",
             14, MUTED, false));
         inputText = text("", 15, INK, false);
         body.addView(inputText);
@@ -393,22 +404,42 @@ public final class HeroLauncherActivity extends Activity {
     }
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        if (page == Page.INPUT && event.getAction() == MotionEvent.ACTION_SCROLL) {
-            record(String.format(Locale.ROOT, "SCROLL axis=%.2f v=%.2f h=%.2f source=0x%x",
-                event.getAxisValue(MotionEvent.AXIS_SCROLL),
-                event.getAxisValue(MotionEvent.AXIS_VSCROLL),
-                event.getAxisValue(MotionEvent.AXIS_HSCROLL), event.getSource()));
+        if (event.getAction() == MotionEvent.ACTION_SCROLL) {
+            if (page == Page.INPUT) {
+                record(String.format(Locale.ROOT, "SCROLL axis=%.2f v=%.2f h=%.2f source=0x%x",
+                    event.getAxisValue(MotionEvent.AXIS_SCROLL),
+                    event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+                    event.getAxisValue(MotionEvent.AXIS_HSCROLL), event.getSource()));
+                // Leave the diagnostic log readable; do not map unknown vendor events.
+            } else if (event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
+                // Android's standard rotary event, not a guessed GS37-specific scan code.
+                float axis = event.getAxisValue(MotionEvent.AXIS_SCROLL);
+                if (Float.isFinite(axis) && axis != 0f && (appList != null || activeScroll != null)) {
+                    float factor = ViewConfiguration.get(this).getScaledVerticalScrollFactor();
+                    if (factor <= 0f) factor = dp(48);
+                    int limit = Math.max(dp(48), getResources().getDisplayMetrics().heightPixels);
+                    int delta = Math.max(-limit, Math.min(limit, Math.round(-axis * factor)));
+                    if (appList != null) appList.scrollListBy(delta);
+                    else activeScroll.scrollBy(0, delta);
+                    return true;
+                }
+            }
         }
         return super.dispatchGenericMotionEvent(event);
     }
 
     @Override public void onBackPressed() {
+        if (page == Page.INPUT) record("Android Back navigation callback");
         if (page == Page.INPUT || page == Page.HARDWARE) {
             showSettings();
         } else if (page != Page.HOME) {
             showHome();
-        } else if (!homeStatus().equals("Default Home: Hero Launcher")) {
-            // Ordinary app mode stays escapable. The system controls Home selection.
+        } else if (isDefaultHome()) {
+            // The GS37's shared Back/drawer button should open the drawer on Home
+            // when firmware delivers a standard Android Back event.
+            showApps();
+        } else {
+            // Ordinary app mode remains escapable; never override the system Home or Power key.
             super.onBackPressed();
         }
     }
