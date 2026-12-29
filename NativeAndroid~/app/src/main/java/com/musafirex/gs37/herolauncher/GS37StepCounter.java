@@ -56,7 +56,7 @@ final class GS37StepCounter {
         engine.rollDay(today);
         engine.setSensitivity(prefs.getFloat("sensitivity", 0.65f));
         try {
-            heroSave = new GS37HeroSave(this.context, BuildConfig.DIM_ID);
+            heroSave = new GS37HeroSave(this.context, BuildConfig.PACK_ID);
             hero = heroSave.loadOrCreate();
             heroSaveStatus = "Saved";
         } catch (Exception ex) {

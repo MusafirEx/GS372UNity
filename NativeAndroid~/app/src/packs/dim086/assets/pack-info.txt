@@ -1,4 +1,0 @@
-GS37 original prototype content pack
-Pack ID: dim086
-Six progressively distinct original mechanical companion sprites; two idle frames per phase.
-No third-party textures or game evolution tables are packaged.

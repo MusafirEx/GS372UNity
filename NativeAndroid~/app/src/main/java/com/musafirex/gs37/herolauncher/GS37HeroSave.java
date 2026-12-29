@@ -16,18 +16,18 @@ import javax.crypto.spec.GCMParameterSpec;
 /** Per-pack private authenticated save. No export/import; never silently overwrite corrupt saves. */
 final class GS37HeroSave {
     private static final String MAGIC = "GS37-HERO-1";
-    private final String dim;
+    private final String pack;
     private final String alias;
     private final AtomicFile file;
     private final KeyStore keys;
 
-    GS37HeroSave(Context context, String dim) throws Exception {
-        if (dim == null || !dim.matches("dim[0-9]{3}")) throw new IllegalArgumentException("invalid pack");
-        this.dim = dim;
-        alias = "gs37.hero." + dim + ".v1";
+    GS37HeroSave(Context context, String pack) throws Exception {
+        if (pack == null || !pack.matches("gs[0-9]{3}")) throw new IllegalArgumentException("invalid pack");
+        this.pack = pack;
+        alias = "gs37.hero." + pack + ".v1";
         File dir = new File(context.getFilesDir(), "Heroes");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("save directory unavailable");
-        file = new AtomicFile(new File(dir, dim + ".dat"));
+        file = new AtomicFile(new File(dir, pack + ".dat"));
         keys = KeyStore.getInstance("AndroidKeyStore");
         keys.load(null);
     }
@@ -69,10 +69,10 @@ final class GS37HeroSave {
             if (in.read() != -1) throw new IOException("trailing data");
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(false), new GCMParameterSpec(128, iv));
-            cipher.updateAAD(dim.getBytes(StandardCharsets.UTF_8));
+            cipher.updateAAD(pack.getBytes(StandardCharsets.UTF_8));
             byte[] plain = cipher.doFinal(ciphertext);
             try (DataInputStream data = new DataInputStream(new ByteArrayInputStream(plain))) {
-                if (!dim.equals(data.readUTF())) throw new IOException("wrong DIM");
+                if (!pack.equals(data.readUTF())) throw new IOException("wrong pack");
                 long energy = data.readLong();
                 if (energy < 0 || data.read() != -1) throw new IOException("invalid hero data");
                 return new GS37HeroProgress(energy);
@@ -83,12 +83,12 @@ final class GS37HeroSave {
     private void save(GS37HeroProgress hero, boolean create) throws Exception {
         ByteArrayOutputStream plain = new ByteArrayOutputStream();
         try (DataOutputStream data = new DataOutputStream(plain)) {
-            data.writeUTF(dim);
+            data.writeUTF(pack);
             data.writeLong(hero.energy());
         }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key(create));
-        cipher.updateAAD(dim.getBytes(StandardCharsets.UTF_8));
+        cipher.updateAAD(pack.getBytes(StandardCharsets.UTF_8));
         byte[] ciphertext = cipher.doFinal(plain.toByteArray()), iv = cipher.getIV();
         if (iv == null || iv.length != 12) throw new GeneralSecurityException("unexpected IV");
         // Serialize before opening the atomic writer; never replace the old file on a failed encryption.

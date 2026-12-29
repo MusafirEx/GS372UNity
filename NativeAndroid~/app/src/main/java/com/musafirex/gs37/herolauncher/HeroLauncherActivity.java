@@ -26,15 +26,11 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewConfiguration;
-import android.widget.BaseAdapter;
+import android.util.TypedValue;
+import android.graphics.drawable.Drawable;
 import android.widget.Button;
-import android.widget.ArrayAdapter;
-import android.widget.AdapterView;
-import android.widget.Spinner;
 import android.widget.CheckBox;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextClock;
 import android.widget.TextView;
@@ -55,10 +51,10 @@ public final class HeroLauncherActivity extends Activity {
     private static final int INK = 0xFFE8F5F4;
     private static final int MUTED = 0xFF9FBBC5;
     private static final int ACCENT = 0xFF55C9CF;
-    private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT, ACTIVITY }
+    private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT, ACTIVITY, WORKOUTS, HERO, DISPLAY, ABOUT }
     private Page page = Page.HOME;
     private HeroView heroView;
-    private TextView batteryLabel, defaultLabel, inputText;
+    private TextView batteryLabel, inputText;
     private static final int STEP_PERMISSION_REQUEST = 371;
     private GS37StepCounter stepCounter;
     private boolean notificationPermissionAsked, activityPermissionAsked, permissionPending;
@@ -67,9 +63,13 @@ public final class HeroLauncherActivity extends Activity {
     private boolean recordRequested;
     private TextView heroName, activitySteps, activityDetails, dailyStepsLabel, workoutHint;
     private Button stepButton, exportButton, lessButton, moreButton;
-    private Spinner modeSpinner;
+    private Button modeButton;
+    private RotaryMenuView rotaryMenu;
+    private int appSelection, settingsSelection;
+    private float gestureX, gestureY;
+    private Page gesturePage;
+    private float rotaryRemainder;
     private CheckBox recordCheck;
-    private ListView appList;
     private ScrollView activeScroll;
     private final ArrayDeque<String> inputEvents = new ArrayDeque<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -108,8 +108,6 @@ public final class HeroLauncherActivity extends Activity {
         if (page == Page.HOME) {
             heroView.setRunning(true);
             restartBatteryRefresh();
-        } else if (page == Page.SETTINGS && defaultLabel != null) {
-            defaultLabel.setText(homeStatus());
         }
         ensureDailyTracking(false);
         restartStepRefresh();
@@ -137,21 +135,33 @@ public final class HeroLauncherActivity extends Activity {
     }
 
     private LinearLayout root(Page next) {
+        Page pageBeforeRoot = page;
         page = next;
         heroView.setRunning(false);
         handler.removeCallbacks(batteryRefresh);
         handler.removeCallbacks(stepRefresh);
-        batteryLabel = defaultLabel = inputText = null;
+        batteryLabel = inputText = null;
+        if (rotaryMenu != null) {
+            if (pageBeforeRoot == Page.APPS) appSelection = rotaryMenu.selected();
+            if (pageBeforeRoot == Page.SETTINGS) settingsSelection = rotaryMenu.selected();
+        }
+        rotaryMenu = null;
+        rotaryRemainder = 0;
         heroName = activitySteps = activityDetails = dailyStepsLabel = workoutHint = null;
         stepButton = exportButton = lessButton = moreButton = null;
-        modeSpinner = null;
+        modeButton = null;
         recordCheck = null;
-        appList = null;
         activeScroll = null;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        root.setPadding(dp(7), dp(5), dp(7), dp(5));
+        if (next == Page.HOME || next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS) {
+            root.setPadding(0, 0, 0, 0);
+        } else if (getResources().getConfiguration().isScreenRound()) {
+            int inset = Math.round(Math.min(getResources().getDisplayMetrics().widthPixels,
+                    getResources().getDisplayMetrics().heightPixels) * .13f);
+            root.setPadding(inset, inset, inset, inset);
+        } else root.setPadding(dp(7), dp(5), dp(7), dp(5));
         setContentView(root);
         return root;
     }
@@ -201,7 +211,7 @@ public final class HeroLauncherActivity extends Activity {
     }
 
     private void titleRow(LinearLayout root, String title) {
-        titleRow(root, title, this::showHome);
+        titleRow(root, title, this::showSettings);
     }
 
     private void titleRow(LinearLayout root, String title, Runnable backAction) {
@@ -225,43 +235,46 @@ public final class HeroLauncherActivity extends Activity {
         return contents;
     }
 
+    private void fitHomeText(TextView label, int min, int max, int lines) {
+        label.setGravity(Gravity.CENTER);
+        label.setIncludeFontPadding(false);
+        label.setMaxLines(lines);
+        label.setAutoSizeTextTypeUniformWithConfiguration(min, max, 1, TypedValue.COMPLEX_UNIT_SP);
+    }
+
     private void showHome() {
         LinearLayout root = root(Page.HOME);
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
+        WatchHomeLayout home = new WatchHomeLayout(this, getResources().getConfiguration().isScreenRound());
+        root.addView(home, new LinearLayout.LayoutParams(-1, 0, 1));
         TextClock clock = new TextClock(this);
         clock.setFormat12Hour("hh:mm");
         clock.setFormat24Hour("HH:mm");
-        clock.setTextSize(33);
         clock.setTextColor(INK);
         clock.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        top.addView(clock, new LinearLayout.LayoutParams(0, -2, 1));
+        fitHomeText(clock, 12, 38, 1);
+        home.addView(clock);
         batteryLabel = text("", 15, ACCENT, true);
-        top.addView(batteryLabel, new LinearLayout.LayoutParams(-2, -2));
-        root.addView(top);
-
+        fitHomeText(batteryLabel, 8, 16, 1);
+        home.addView(batteryLabel);
         TextClock date = new TextClock(this);
         date.setFormat12Hour("EEE, d MMM");
         date.setFormat24Hour("EEE, d MMM");
         date.setTextColor(MUTED);
-        date.setTextSize(14);
-        root.addView(date);
-
+        fitHomeText(date, 8, 14, 1);
+        home.addView(date);
         if (heroView.getParent() instanceof ViewGroup)
             ((ViewGroup)heroView.getParent()).removeView(heroView);
-        root.addView(heroView, new LinearLayout.LayoutParams(-1, 0, 1));
+        home.addView(heroView);
         heroView.setOnClickListener(v -> heroView.greet());
-
-        heroName = text("", 17, INK, true);
-        heroName.setGravity(Gravity.CENTER);
-        root.addView(heroName);
-
-        LinearLayout nav = new LinearLayout(this);
-        rowButton(nav, "Apps", this::showApps);
-        rowButton(nav, "Settings", this::showSettings);
-        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(-1, -2);
-        navParams.topMargin = dp(5);
-        root.addView(nav, navParams);
+        heroName = text("", 15, INK, true);
+        fitHomeText(heroName, 8, 15, 3);
+        home.addView(heroName);
+        Button apps = button("Apps", this::showApps);
+        apps.setMinHeight(0);
+        apps.setMinimumHeight(0);
+        apps.setPadding(0,0,0,0);
+        fitHomeText(apps, 8, 14, 1);
+        home.addView(apps);
         heroView.setRunning(resumed);
         restartBatteryRefresh();
         restartStepRefresh();
@@ -308,47 +321,33 @@ public final class HeroLauncherActivity extends Activity {
         return apps;
     }
 
+    private void showRotary(LinearLayout root, String title, List<RotaryMenuView.Entry> entries, int initial) {
+        rotaryMenu = new RotaryMenuView(this, title, entries, Math.max(0, initial));
+        root.addView(rotaryMenu, new LinearLayout.LayoutParams(-1, 0, 1));
+        rotaryMenu.requestFocus();
+    }
+
+    private RotaryMenuView.Entry menuEntry(String name, int icon, Runnable action) {
+        Drawable drawable = getDrawable(icon);
+        return new RotaryMenuView.Entry(name, drawable, action);
+    }
+
     private void showApps() {
         LinearLayout root = root(Page.APPS);
-        titleRow(root, "Apps");
-        List<AppEntry> apps = listApps();
-        if (apps.isEmpty()) root.addView(text("No launchable apps found.", 16, MUTED, false));
-        ListView list = new ListView(this);
-        appList = list;
-        list.setDivider(null);
-        list.setAdapter(new BaseAdapter() {
-            @Override public int getCount() { return apps.size(); }
-            @Override public Object getItem(int position) { return apps.get(position); }
-            @Override public long getItemId(int position) { return position; }
-            @Override public View getView(int position, View convertView, ViewGroup parent) {
-                LinearLayout row;
-                if (convertView == null) {
-                    row = new LinearLayout(HeroLauncherActivity.this);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setPadding(dp(6), dp(5), dp(6), dp(5));
-                    row.setMinimumHeight(dp(48));
-                    ImageView icon = new ImageView(HeroLauncherActivity.this);
-                    row.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(34)));
-                    TextView title = text("", 17, INK, false);
-                    title.setMaxLines(2);
-                    title.setPadding(dp(9), 0, 0, 0);
-                    row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-                } else row = (LinearLayout)convertView;
-                AppEntry app = apps.get(position);
-                ((ImageView)row.getChildAt(0)).setImageDrawable(app.info.loadIcon(getPackageManager()));
-                ((TextView)row.getChildAt(1)).setText(app.label);
-                return row;
-            }
-        });
-        list.setOnItemClickListener((parent, view, position, id) -> {
-            AppEntry app = apps.get(position);
-            Intent intent = new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setComponent(app.component)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-            open(intent, "Unable to launch " + app.label);
-        });
-        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        List<RotaryMenuView.Entry> entries = new ArrayList<>();
+        for (AppEntry app : listApps()) {
+            Drawable icon;
+            try { icon = app.info.loadIcon(getPackageManager()); }
+            catch (RuntimeException ex) { icon = null; }
+            entries.add(new RotaryMenuView.Entry(app.label, icon, () -> {
+                Intent intent = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(app.component)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                open(intent, "Unable to launch " + app.label);
+            }));
+        }
+        showRotary(root, "Apps", entries, appSelection);
     }
 
     private boolean isDefaultHome() {
@@ -379,16 +378,69 @@ public final class HeroLauncherActivity extends Activity {
 
     private void showSettings() {
         LinearLayout root = root(Page.SETTINGS);
-        titleRow(root, "Settings");
+        List<RotaryMenuView.Entry> entries = new ArrayList<>();
+        entries.add(menuEntry("Activity", android.R.drawable.ic_menu_directions, this::showActivity));
+        entries.add(menuEntry("Hero", android.R.drawable.ic_menu_myplaces, this::showHeroDetails));
+        entries.add(menuEntry("Display", android.R.drawable.ic_menu_view, this::showDisplay));
+        entries.add(menuEntry("Hardware", android.R.drawable.ic_menu_manage, this::showHardware));
+        entries.add(menuEntry("Input test", android.R.drawable.ic_menu_edit, this::showInput));
+        entries.add(menuEntry("Android Settings", android.R.drawable.ic_menu_preferences,
+                () -> open(new Intent(Settings.ACTION_SETTINGS), "Settings unavailable")));
+        entries.add(menuEntry("Default Launcher", android.R.drawable.ic_menu_compass, this::chooseHome));
+        entries.add(menuEntry("About", android.R.drawable.ic_menu_info_details, this::showAbout));
+        showRotary(root, "Settings", entries, settingsSelection);
+    }
+
+    private void showHeroDetails() {
+        LinearLayout root = root(Page.HERO);
+        titleRow(root, "Hero");
         LinearLayout body = scrollContent(root);
-        defaultLabel = text(homeStatus(), 15, ACCENT, false);
-        body.addView(defaultLabel);
-        fullButton(body, "Choose default Home", this::chooseHome);
-        fullButton(body, "Android Settings", () -> open(new Intent(Settings.ACTION_SETTINGS), "Settings unavailable"));
-        fullButton(body, "Activity", this::showActivity);
-        fullButton(body, "Hardware", this::showHardware);
-        fullButton(body, "Input test", this::showInput);
-        body.addView(text("Hero Launcher 0.1.7 • " + BuildConfig.DIM_ID, 13, MUTED, false));
+        GS37HeroProgress hero = stepCounter.getHero();
+        body.addView(text("Pack: " + BuildConfig.PACK_ID, 16, ACCENT, true));
+        if (hero != null) {
+            body.addView(text(hero.name() + " • Phase " + hero.phase() + " / 6", 18, INK, true));
+            body.addView(text("Energy: " + hero.energy() + (hero.nextMilestone() < 0 ? "" :
+                    " / " + hero.nextMilestone()), 16, INK, false));
+        }
+        body.addView(text("Save: " + stepCounter.getHeroSaveStatus(), 14, MUTED, false));
+        body.addView(text("Earn energy from daily steps and manually started workouts.", 14, MUTED, false));
+    }
+
+    private void showDisplay() {
+        LinearLayout root = root(Page.DISPLAY);
+        titleRow(root, "Display");
+        LinearLayout body = scrollContent(root);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        body.addView(text("Shape: " + (getResources().getConfiguration().isScreenRound() ?
+                "Round" : "Rectangular / rounded square") + "\n" + dm.widthPixels + " × " + dm.heightPixels +
+                " px", 16, INK, true));
+        body.addView(text("Home uses centered content and safe zones. The rotary menu fits the shorter screen edge.", 14, MUTED, false));
+    }
+
+    private void showAbout() {
+        LinearLayout root = root(Page.ABOUT);
+        titleRow(root, "About");
+        LinearLayout body = scrollContent(root);
+        body.addView(text("GS37 Hero Launcher " + BuildConfig.VERSION_NAME + "\nPack: " + BuildConfig.PACK_ID,
+                16, INK, true));
+        body.addView(text(homeStatus(), 14, ACCENT, false));
+        body.addView(text("Swipe left on Home for Settings; swipe right on Settings to return. Crown rotation changes the selected item. Long Back remains a system screenshot shortcut.", 14, MUTED, false));
+    }
+
+    private void showWorkoutModes() {
+        if (stepCounter.getEngine().isTraining()) return;
+        LinearLayout root = root(Page.WORKOUTS);
+        List<RotaryMenuView.Entry> entries = new ArrayList<>();
+        int[] icons = {android.R.drawable.ic_menu_directions, android.R.drawable.ic_menu_mapmode,
+                android.R.drawable.ic_menu_mylocation, android.R.drawable.ic_menu_rotate,
+                android.R.drawable.ic_menu_crop, android.R.drawable.ic_menu_upload};
+        for (GS37ActivityEngine.Mode mode : GS37ActivityEngine.Mode.values()) {
+            entries.add(menuEntry(mode.label, icons[mode.ordinal()], () -> {
+                selectedMode = mode;
+                showActivity();
+            }));
+        }
+        showRotary(root, "Workout", entries, selectedMode.ordinal());
     }
 
     private void copy(String value) {
@@ -408,14 +460,8 @@ public final class HeroLauncherActivity extends Activity {
         body.addView(text("Workout", 16, INK, true));
         GS37ActivityEngine engine = stepCounter.getEngine();
         if (engine.isTraining()) selectedMode = engine.mode();
-        modeSpinner = new Spinner(this);
-        ArrayAdapter<GS37ActivityEngine.Mode> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, GS37ActivityEngine.Mode.values());
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        modeSpinner.setAdapter(adapter);
-        modeSpinner.setBackground(rounded(PANEL));
-        modeSpinner.setSelection(selectedMode.ordinal());
-        body.addView(modeSpinner, new LinearLayout.LayoutParams(-1, dp(46)));
+        modeButton = button("Workout: " + selectedMode.label, this::showWorkoutModes);
+        body.addView(modeButton, new LinearLayout.LayoutParams(-1, dp(46)));
         workoutHint = text("", 13, MUTED, false);
         body.addView(workoutHint);
         activitySteps = text("", 29, ACCENT, true);
@@ -439,14 +485,6 @@ public final class HeroLauncherActivity extends Activity {
             restartStepRefresh();
         });
         body.addView(stepButton, new LinearLayout.LayoutParams(-1, dp(44)));
-        modeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (!engine.isTraining()) selectedMode = GS37ActivityEngine.Mode.values()[position];
-                if (view instanceof TextView) ((TextView)view).setTextColor(INK);
-                updateStepViews();
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) {}
-        });
         LinearLayout sensitivity = new LinearLayout(this);
         lessButton = button("Less sensitive", () -> changeThreshold(0.1));
         moreButton = button("More sensitive", () -> changeThreshold(-0.1));
@@ -550,10 +588,10 @@ public final class HeroLauncherActivity extends Activity {
         boolean workout = e.isTraining();
         GS37HeroProgress hero = stepCounter.getHero();
         if (heroName != null) {
-            if (hero == null) heroName.setText(BuildConfig.DIM_ID + " | Save unavailable\n" + daily + " steps");
+            if (hero == null) heroName.setText(BuildConfig.PACK_ID + " | Save unavailable\n" + daily + " steps");
             else {
                 long next = hero.nextMilestone();
-                heroName.setText(hero.name() + " | " + BuildConfig.DIM_ID + " • P" + hero.phase()
+                heroName.setText(hero.name() + "\n" + BuildConfig.PACK_ID + " • P" + hero.phase()
                         + "\n" + hero.energy() + (next < 0 ? " energy" : "/" + next + " energy")
                         + " | " + daily + " steps");
                 heroView.setPhase(hero.phase());
@@ -567,10 +605,9 @@ public final class HeroLauncherActivity extends Activity {
             activitySteps.setText((same ? e.count() : 0) + " " + displayed.unit +
                     (workout ? "  |  " + stepCounter.getWorkoutSeconds() + "s" : same ? " (last)" : ""));
         }
-        if (modeSpinner != null) {
-            modeSpinner.setEnabled(!workout);
-            if (workout && modeSpinner.getSelectedItemPosition() != e.mode().ordinal())
-                modeSpinner.setSelection(e.mode().ordinal());
+        if (modeButton != null) {
+            modeButton.setEnabled(!workout);
+            modeButton.setText("Workout: " + displayed.label);
         }
         if (recordCheck != null) recordCheck.setEnabled(!workout);
         if (stepButton != null) {
@@ -581,7 +618,7 @@ public final class HeroLauncherActivity extends Activity {
         if (exportButton != null) exportButton.setEnabled(!workout && stepCounter.getRecordFile().isFile());
         if (lessButton != null) lessButton.setEnabled(!workout && selectedMode.isSteps());
         if (moreButton != null) moreButton.setEnabled(!workout && selectedMode.isSteps());
-        if (activityDetails != null) activityDetails.setText(stepSummary() + "\nDIM: " + BuildConfig.DIM_ID + "\nHero save: " + stepCounter.getHeroSaveStatus());
+        if (activityDetails != null) activityDetails.setText(stepSummary() + "\nPack: " + BuildConfig.PACK_ID + "\nHero save: " + stepCounter.getHeroSaveStatus());
     }
 
     private void restartStepRefresh() {
@@ -628,11 +665,43 @@ public final class HeroLauncherActivity extends Activity {
         refreshInput();
     }
 
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            gestureX = event.getX(); gestureY = event.getY(); gesturePage = page;
+        } else if (event.getActionMasked() == MotionEvent.ACTION_UP && page == gesturePage) {
+            float dx = event.getX()-gestureX, dy = event.getY()-gestureY;
+            float threshold = Math.max(dp(24), getResources().getDisplayMetrics().widthPixels*.16f);
+            boolean settings = page == Page.HOME && dx < -threshold;
+            boolean home = page == Page.SETTINGS && dx > threshold;
+            if ((settings || home) && Math.abs(dx) > Math.abs(dy)*1.4f) {
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                if (settings) showSettings(); else showHome();
+                return true;
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if (page == Page.INPUT && event.getAction() == KeyEvent.ACTION_DOWN) {
             record(KeyEvent.keyCodeToString(event.getKeyCode()) +
                 " scan=" + event.getScanCode() + " repeat=" + event.getRepeatCount() +
                 " source=0x" + Integer.toHexString(event.getSource()));
+        }
+        if (rotaryMenu != null) {
+            int key = event.getKeyCode();
+            if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN)
+                    rotaryMenu.rotate(key == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
+                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) rotaryMenu.performClick();
+                return true;
+            }
         }
         // Do not bind long Back/F9 to an app action or consume it here.
         // Leave the firmware's normal screenshot shortcut available.
@@ -650,13 +719,21 @@ public final class HeroLauncherActivity extends Activity {
             } else if (event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
                 // Android's standard rotary event, not a guessed GS37-specific scan code.
                 float axis = event.getAxisValue(MotionEvent.AXIS_SCROLL);
-                if (Float.isFinite(axis) && axis != 0f && (appList != null || activeScroll != null)) {
+                if (Float.isFinite(axis) && axis != 0f && rotaryMenu != null) {
+                    rotaryRemainder += -axis;
+                    int steps = (int)rotaryRemainder;
+                    if (steps != 0) {
+                        rotaryRemainder -= steps;
+                        rotaryMenu.rotate(steps);
+                    }
+                    return true;
+                }
+                if (Float.isFinite(axis) && axis != 0f && activeScroll != null) {
                     float factor = ViewConfiguration.get(this).getScaledVerticalScrollFactor();
                     if (factor <= 0f) factor = dp(48);
                     int limit = Math.max(dp(48), getResources().getDisplayMetrics().heightPixels);
                     int delta = Math.max(-limit, Math.min(limit, Math.round(-axis * factor)));
-                    if (appList != null) appList.scrollListBy(delta);
-                    else activeScroll.scrollBy(0, delta);
+                    activeScroll.scrollBy(0, delta);
                     return true;
                 }
             }
@@ -666,7 +743,10 @@ public final class HeroLauncherActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (page == Page.INPUT) record("Android Back navigation callback");
-        if (page == Page.INPUT || page == Page.HARDWARE || page == Page.ACTIVITY) {
+        if (page == Page.WORKOUTS) {
+            showActivity();
+        } else if (page == Page.INPUT || page == Page.HARDWARE || page == Page.ACTIVITY ||
+                page == Page.HERO || page == Page.DISPLAY || page == Page.ABOUT) {
             showSettings();
         } else if (page != Page.HOME) {
             showHome();

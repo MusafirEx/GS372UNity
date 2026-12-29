@@ -1,17 +1,17 @@
-# GS37 HeroLauncher — Native Android 0.1.7
+# GS37 HeroLauncher — Native Android 0.1.8
 
 This is the native Android companion to the Unity package in this repository. It is a separate Java/Gradle application; it does not require Unity, Android Studio, AndroidX, or any game engine. Its source folder ends in `~` to keep native implementation files outside Unity's package asset import.
 
 ## Prototype features
 
 - Ordinary app launch and optional Android Home launcher registration (user chooses the default).
-- Home screen with device-local clock, date, battery percentage, and lightweight original Scout placeholder animation.
-- App drawer for launchable installed apps, Android Settings, and a way to change the default Home app.
+- Adaptive Home with centered clock, battery, date, a six-phase original Scout animation, and one Apps button; safe zones also accommodate circular displays.
+- Reusable rotary menu for launchable installed apps, Settings and manual workout selection. Five visible icons and a fixed black hidden slot allow continuous rotation through any number of entries.
 - Hardware catalog through Android SensorManager (metadata) and automatic daily step estimates and manually started workouts that can run with the screen off.
 - Input test with app-visible key codes, scan codes and scroll-axis data; explicitly copy or clear.
 - No INTERNET permission, automatic upload, forced default launcher, root, or USB requirement. Daily steps run automatically after the launcher is first opened and permission requirements are met; workouts require explicit Start/Stop.
 
-The hero is a replaceable placeholder, not a completed RPG character or gameplay system. Add your own transparent sprite images as `app/src/main/assets/hero/idle_000.png`, `idle_001.png`, etc. Up to 24 decoded frames are used and large images are downsampled. The animation requests about 12 FPS only while the Home view is visible and focused.
+The original hero has six distinct visual forms, not a completed RPG or battle system. Each pack has its own transparent sprite assets under `app/src/packs/<pack-id>/assets/hero/phase_XX/`. Up to 24 decoded frames are used and large images are downsampled. The animation requests about 12 FPS only while the Home view is visible and focused.
 
 ## Physical controls (GS37)
 
@@ -19,7 +19,7 @@ The tested hardware has a combined Power/Screen/Home button and a rotary dial wh
 
 - Power, screen on/off, and Home remain controlled by Android. They are not intercepted.
 - With Hero Launcher selected as the default Home app, a normal Android Back event opens the app drawer from Home; Back from the drawer returns to Home. Back from Hardware/Input returns to Settings. In ordinary app mode, Back from Home exits normally.
-- Standard Android rotary encoder `ACTION_SCROLL` / `AXIS_SCROLL` events scroll the app list and settings/hardware pages. Vendor-specific keycodes or rotary direction are not assumed; test both directions.
+- Swipe left on Home for Settings, swipe right in Settings to return. The rotary Apps, Settings and workout selector respond to DPAD_UP/DOWN and Android rotary encoder scroll; tap a visible icon or the center label to open it. The black bottom slot is not clickable. Native rotary encoder scroll still scrolls diagnostic pages. Verify directions on physical devices.
 - In Input test rotate clockwise/counterclockwise, then press the dial. If the press navigates back, reopen Input test: the recent log is retained until the process ends or Clear is tapped. Copy the log for analysis. System-reserved buttons may not be delivered to the app.
 
 The tested GS37 emits `KEYCODE_DPAD_UP` (scan 103) and `KEYCODE_DPAD_DOWN` (scan 108) when rotating its dial, `KEYCODE_BACK` for short Back, and `KEYCODE_F9` (scan 67) when Back is held and the firmware starts screenshot capture. Repeats increase while held. These observations apply to the tested firmware; other variants may differ.
@@ -28,13 +28,13 @@ The tested GS37 emits `KEYCODE_DPAD_UP` (scan 103) and `KEYCODE_DPAD_DOWN` (scan
 
 - Long Back/F9 is reserved for the GS37 firmware's standard screenshot action; HeroLauncher does not bind or consume it.
 - The Activity no longer sets `FLAG_SECURE`, so normal Android screenshot and screen-sharing behavior is available subject to device policy. Input test logs app-visible key events without taking ownership of the screenshot shortcut.
-- Short Back navigation, rotary scrolling and Power/Home handling are unchanged. Verify on the physical watch that a long Back captures the launcher and short Back still navigates correctly.
+- Short Back navigation, rotary navigation and Power/Home handling are unchanged. Verify on the physical watch that a long Back captures the launcher and short Back still navigates correctly.
 
 ## Daily steps and manual workouts (0.1.6)
 
 Open the launcher once to enable daily tracking. The Home screen shows today's estimated steps, with the total stored locally and reset when the device's local calendar day changes. Normal Android process restarts and BOOT_COMPLETED can resume daily tracking after initialization (not after a force-stop or if firmware blocks it). Only daily tracking resumes automatically; workouts never auto-start or auto-resume.
 
-Open **Settings > Activity**, select a mode, and tap **Start workout**. Tap **Stop workout** in the app or notification to end the workout, without stopping daily steps. Only one workout can run at a time; mode selection and sensitivity changes are locked during it. Each new session begins at zero.
+Swipe left on Home, open **Settings > Activity**, tap the Workout selector and choose a mode in the rotary menu, and tap **Start workout**. Tap **Stop workout** in the app or notification to end the workout, without stopping daily steps. Only one workout can run at a time; mode selection and sensitivity changes are locked during it. Each new session begins at zero.
 
 | Mode | Unit | Experimental detector |
 | --- | --- | --- |
@@ -61,13 +61,13 @@ Build regression tests include synthetic stationary/noise, walking and running c
 
 Implementation: `GS37StepService.java`, `GS37BootReceiver.java`, `GS37StepCounter.java`, `GS37ActivityEngine.java`, `GS37StepEstimator.java`, `GS37RepEstimator.java`. No VitalWear code, firmware, DIM assets, or Wear OS libraries are imported.
 
-## DIM086 original companion trial (0.1.7)
+## GS001 original companion trial (0.1.8)
 
-Only the dim086 trial pack is enabled, sharing the application ID from previous releases. The build includes six original visually distinct companion forms with two idle frames apiece. It does not bundle the repository's third-party Texture2D folder or official evolution charts. The original trial progression uses 1 energy per newly confirmed step and 2 per non-step workout rep. Milestones are 0, 30, 100, 250, 500 and 1,000 energy. No battle system is implemented yet.
+Only the original gs001 (Mechanical Scout) trial pack is enabled, sharing the application ID from previous releases. The build includes six original visually distinct companion forms with two idle frames apiece. It does not bundle the repository's third-party Texture2D folder or official evolution charts. The original trial progression uses 1 energy per newly confirmed step and 2 per non-step workout rep. Milestones are 0, 30, 100, 250, 500 and 1,000 energy. No battle system is implemented yet.
 
-Private progress is stored in `files/Heroes/dim086.dat` using AES-GCM with a separate Android Keystore key and authenticated DIM ID. Global daily counts remain separate. No import/export is provided. The app does not overwrite unreadable saves; a status is displayed in Activity diagnostics. Abrupt process death can lose pending unsaved energy (normally flushed every five seconds, on phase change and on orderly stop). The GS37 firmware's Keystore must be tested. App updates with identical signing identity preserve saves; uninstall/clear data deletes them.
+Private progress is stored in `files/Heroes/gs001.dat` using AES-GCM with a separate Android Keystore key and authenticated pack ID. Global daily counts remain separate. The prior dim086 trial save is not read, migrated, or deleted by the GS001 version; it starts fresh. Reinstall with matching pack, app data and signing identity to resume that pack. No import/export is provided. The app does not overwrite unreadable saves; a status is displayed in Activity diagnostics. Abrupt process death can lose pending unsaved energy (normally flushed every five seconds, on phase change and on orderly stop). The GS37 firmware's Keystore must be tested. App updates with identical signing identity preserve saves; uninstall/clear data deletes them.
 
-`gradle -Pgs37Dim=dim086 :app:assembleDebug` builds the sole current pack. The tagged trial prerelease can be published through the workflow. The original sprite files are in `app/src/packs/dim086/assets/hero/phase_XX/`.
+`gradle -Pgs37Pack=gs001 :app:assembleDebug` builds the sole current pack. The tagged trial prerelease can be published through the workflow. The original sprite files are in `app/src/packs/gs001/assets/hero/phase_XX/`.
 
 ## Build in GitHub Actions
 
@@ -76,7 +76,7 @@ Private progress is stored in `files/Heroes/dim086.dat` using AES-GCM with a sep
 3. On a successful run, download **GS37HeroLauncher-APK** under Artifacts and extract the APK.
 4. Transfer to the GS37 using Bluetooth or another trusted method and open the APK in File Manager.
 5. Start Hero Launcher as an ordinary app first. Test Apps, Android Settings and Input test before selecting it as default Home.
-6. In Hero Launcher: **Settings > Choose default Home**. If firmware exposes the picker, select Hero Launcher. Use the same setting to return to the original launcher. If blocked by firmware, continue using the app in ordinary app mode; do not disable the stock launcher.
+6. In Hero Launcher: **Settings > Default Launcher** (swipe left on Home). If firmware exposes the picker, select Hero Launcher. Use the same setting to return to the original launcher. If blocked by firmware, continue using the app in ordinary app mode; do not disable the stock launcher.
 
 Build settings: JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3, compile SDK 35, min SDK 27. The Java-only APK does not contain architecture-specific native libraries; it is intended to support the tested 32-bit GS37 on Android 8.1.
 
@@ -107,13 +107,13 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 The Unity UPM root and the native application have independent versions and build pipelines. Keep firmware findings consistent across implementations; do not copy physiological values from private diagnostic reports into the source tree.
 
-| Capability | Unity (root) | Native 0.1.7 |
+| Capability | Unity (root) | Native 0.1.8 |
 | --- | --- | --- |
 | Sensor IDs and scan | `Runtime/GS37SensorInfo.cs`, `GS37SensorManager.cs` | `GS37SensorCatalog.java` (metadata) |
 | HEART_RATE 65599, SPO2 65596, VP 65598 | `GS37Health.cs` | Constants/reference only; decoding and runtime sampling not ported yet |
 | Accelerometer-based steps | `GS37StepEstimator.cs`, `GS37StepCounter.cs` | Java estimator + automatic daily steps, six manual workout modes and optional CSV; physical calibration pending |
-| Rotary dial/back button | Not mapped | Input test plus provisional standard Back/rotary handling; vendor mapping not assumed |
-| Launcher | Unity diagnostic panel only | Home registration, app drawer, native hero view |
+| Rotary dial/back button | Not mapped | Input test plus GS37 DPAD and standard rotary encoder navigation; physical validation pending |
+| Launcher | Unity diagnostic panel only | Home registration, adaptive Home, shared rotary menu and native six-phase hero |
 
 See [root README](../README.md) for detailed sensor semantics and Unity APIs. Build and test the native APK on the actual watch before enabling the default Home role. Android 8.1 vendor firmware may intercept physical buttons, have a restricted Home picker, or prevent changing the launcher. The system's lock screen and system navigation are not replaced.
 
@@ -129,3 +129,5 @@ See [root README](../README.md) for detailed sensor semantics and Unity APIs. Bu
 - 0.1.6: Automatic local-date daily steps; manually selected workouts, screen-off service, optional CSV and synthetic regression tests. Device calibration/battery tests pending.
 
 - 0.1.7: DIM086 original six-phase prototype, per-DIM encrypted offline save, small pack-specific assets and GitHub prerelease publishing.
+
+- 0.1.8: Own pack ID gs001, new independent encrypted save namespace, adaptive Home, shared rotary Apps/Settings/workout selection; no changes to the step or exercise engine.

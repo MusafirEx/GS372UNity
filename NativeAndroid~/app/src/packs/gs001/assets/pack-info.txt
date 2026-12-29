@@ -1,0 +1,4 @@
+Pack ID: gs001
+Name: Mechanical Scout
+Original six-phase companion sprites (two idle frames each).
+No third-party game assets are included.
