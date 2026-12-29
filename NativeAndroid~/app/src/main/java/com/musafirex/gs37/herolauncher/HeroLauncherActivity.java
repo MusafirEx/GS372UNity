@@ -23,6 +23,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.view.ViewConfiguration;
 import android.widget.BaseAdapter;
 import android.widget.Button;
@@ -66,6 +67,9 @@ public final class HeroLauncherActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        // Prevent Android's system capture from including this activity's content,
+        // even when the firmware handles the long-Back screenshot shortcut itself.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         heroView = new HeroView(this);
         showHome();
     }
@@ -345,7 +349,7 @@ public final class HeroLauncherActivity extends Activity {
         fullButton(body, "Android Settings", () -> open(new Intent(Settings.ACTION_SETTINGS), "Settings unavailable"));
         fullButton(body, "Hardware", this::showHardware);
         fullButton(body, "Input test", this::showInput);
-        body.addView(text("Hero Launcher 0.1.1", 13, MUTED, false));
+        body.addView(text("Hero Launcher 0.1.2", 13, MUTED, false));
     }
 
     private void copy(String value) {
@@ -373,7 +377,7 @@ public final class HeroLauncherActivity extends Activity {
         rowButton(actions, "Clear", () -> { inputEvents.clear(); refreshInput(); });
         root.addView(actions);
         LinearLayout body = scrollContent(root);
-        body.addView(text("Rotate the dial in both directions; press it once. Back still returns to Settings: reopen Input test to copy the retained log. Power and Home may be handled by Android.",
+        body.addView(text("Rotate the dial or press Back. Hold Back to test F9; F9 is consumed and screenshot protection is active. Reopen Input test if Back navigates away. Power and Home remain system controlled.",
             14, MUTED, false));
         inputText = text("", 15, INK, false);
         body.addView(inputText);
@@ -395,11 +399,16 @@ public final class HeroLauncherActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        if (page == Page.INPUT && event.getAction() == KeyEvent.ACTION_DOWN) {
+        final boolean screenshotKey = event.getKeyCode() == KeyEvent.KEYCODE_F9;
+        if ((page == Page.INPUT || screenshotKey) && event.getAction() == KeyEvent.ACTION_DOWN) {
             record(KeyEvent.keyCodeToString(event.getKeyCode()) +
                 " scan=" + event.getScanCode() + " repeat=" + event.getRepeatCount() +
-                " source=0x" + Integer.toHexString(event.getSource()));
+                " source=0x" + Integer.toHexString(event.getSource()) +
+                (screenshotKey ? " [consumed]" : ""));
         }
+        // The tested GS37 sends F9 when Back is held. Consume DOWN, repeats
+        // and UP in every page; preserve normal Back and other keys.
+        if (screenshotKey) return true;
         return super.dispatchKeyEvent(event);
     }
 
