@@ -5,6 +5,16 @@ A Unity Package Manager (UPM) package for investigating the GS37 / S9 Ultra stan
 **Version:** 0.1.0-preview.6  
 **Unity:** 2022.3 LTS; Android 8.1 (API 27) has been observed on the tested GS37 unit; other firmware versions may differ.
 
+## Two development targets
+
+This repository contains independent Unity and Native Android implementations:
+
+- **Unity UPM** — repository root, including Runtime, Editor and Samples~. Install as described below.
+- **[Native Android / Hero Launcher](NativeAndroid~/README.md)** — a Java/Gradle launcher prototype for the GS37 (native version 0.1.0). The `NativeAndroid~` folder is ignored by Unity's package asset importer.
+- **[Native APK build workflow](.github/workflows/native-android.yml)** — GitHub Actions builds a downloadable APK from the native project, without requiring Android Studio on the user's computer.
+
+Hardware findings and sensor mappings are shared references; each implementation has its own release version. The Unity package version is unchanged for this native-only addition.
+
 ## Installation
 
 In Unity: **Window > Package Manager > + > Add package from git URL**:

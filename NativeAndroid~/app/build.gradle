@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.musafirex.gs37.herolauncher'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'com.musafirex.gs37.herolauncher'
+        minSdk 27
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Optional owner-supplied release signing. Do not commit any keys or credentials.
+    def signingPath = System.getenv('GS37_KEYSTORE_PATH')
+    if (signingPath) {
+        signingConfigs {
+            release {
+                storeFile file(signingPath)
+                storePassword System.getenv('GS37_STORE_PASSWORD')
+                keyAlias System.getenv('GS37_KEY_ALIAS')
+                keyPassword System.getenv('GS37_KEY_PASSWORD')
+            }
+        }
+        buildTypes {
+            release {
+                signingConfig signingConfigs.release
+                minifyEnabled false
+            }
+        }
+    }
+}

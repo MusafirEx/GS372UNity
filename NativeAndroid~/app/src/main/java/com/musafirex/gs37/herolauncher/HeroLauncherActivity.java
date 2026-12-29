@@ -1,0 +1,415 @@
+package com.musafirex.gs37.herolauncher;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.BatteryManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ScrollView;
+import android.widget.TextClock;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.text.Collator;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+public final class HeroLauncherActivity extends Activity {
+    private static final int BG = 0xFF0B1827;
+    private static final int PANEL = 0xFF173448;
+    private static final int INK = 0xFFE8F5F4;
+    private static final int MUTED = 0xFF9FBBC5;
+    private static final int ACCENT = 0xFF55C9CF;
+    private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT }
+    private Page page = Page.HOME;
+    private HeroView heroView;
+    private TextView batteryLabel, defaultLabel, inputText;
+    private final ArrayDeque<String> inputEvents = new ArrayDeque<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean resumed;
+    private final Runnable batteryRefresh = new Runnable() {
+        @Override public void run() {
+            if (!resumed || page != Page.HOME) return;
+            updateBattery();
+            handler.postDelayed(this, 30000);
+        }
+    };
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        heroView = new HeroView(this);
+        showHome();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        showHome();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        if (page == Page.HOME) {
+            heroView.setRunning(true);
+            restartBatteryRefresh();
+        } else if (page == Page.SETTINGS && defaultLabel != null) {
+            defaultLabel.setText(homeStatus());
+        }
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        heroView.setRunning(false);
+        handler.removeCallbacks(batteryRefresh);
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        heroView.setRunning(false);
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout root(Page next) {
+        page = next;
+        heroView.setRunning(false);
+        handler.removeCallbacks(batteryRefresh);
+        batteryLabel = defaultLabel = inputText = null;
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setPadding(dp(7), dp(5), dp(7), dp(5));
+        setContentView(root);
+        return root;
+    }
+
+    private TextView text(String value, float size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    private GradientDrawable rounded(int color) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(9));
+        return background;
+    }
+
+    private Button button(String caption, Runnable action) {
+        Button b = new Button(this);
+        b.setAllCaps(false);
+        b.setText(caption);
+        b.setTextColor(INK);
+        b.setTextSize(14);
+        b.setMinHeight(dp(42));
+        b.setMinimumWidth(0);
+        b.setMinWidth(0);
+        b.setPadding(dp(4), dp(4), dp(4), dp(4));
+        b.setBackground(rounded(PANEL));
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    private void fullButton(LinearLayout parent, String caption, Runnable action) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(44));
+        params.topMargin = dp(5);
+        parent.addView(button(caption, action), params);
+    }
+
+    private void rowButton(LinearLayout parent, String caption, Runnable action) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(43), 1);
+        params.setMargins(dp(2), 0, dp(2), 0);
+        parent.addView(button(caption, action), params);
+    }
+
+    private void titleRow(LinearLayout root, String title) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(button("Back", this::showHome), new LinearLayout.LayoutParams(dp(64), dp(42)));
+        TextView label = text(title, 20, INK, true);
+        label.setPadding(dp(8), 0, 0, 0);
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(row, new LinearLayout.LayoutParams(-1, dp(45)));
+    }
+
+    private LinearLayout scrollContent(LinearLayout root) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        LinearLayout contents = new LinearLayout(this);
+        contents.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(contents);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        return contents;
+    }
+
+    private void showHome() {
+        LinearLayout root = root(Page.HOME);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextClock clock = new TextClock(this);
+        clock.setFormat12Hour("hh:mm");
+        clock.setFormat24Hour("HH:mm");
+        clock.setTextSize(33);
+        clock.setTextColor(INK);
+        clock.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        top.addView(clock, new LinearLayout.LayoutParams(0, -2, 1));
+        batteryLabel = text("", 15, ACCENT, true);
+        top.addView(batteryLabel, new LinearLayout.LayoutParams(-2, -2));
+        root.addView(top);
+
+        TextClock date = new TextClock(this);
+        date.setFormat12Hour("EEE, d MMM");
+        date.setFormat24Hour("EEE, d MMM");
+        date.setTextColor(MUTED);
+        date.setTextSize(14);
+        root.addView(date);
+
+        if (heroView.getParent() instanceof ViewGroup)
+            ((ViewGroup)heroView.getParent()).removeView(heroView);
+        root.addView(heroView, new LinearLayout.LayoutParams(-1, 0, 1));
+        heroView.setOnClickListener(v -> heroView.greet());
+
+        TextView heroName = text("SCOUT", 18, INK, true);
+        heroName.setGravity(Gravity.CENTER);
+        root.addView(heroName);
+
+        LinearLayout nav = new LinearLayout(this);
+        rowButton(nav, "Apps", this::showApps);
+        rowButton(nav, "Settings", this::showSettings);
+        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(-1, -2);
+        navParams.topMargin = dp(5);
+        root.addView(nav, navParams);
+        heroView.setRunning(resumed);
+        restartBatteryRefresh();
+    }
+
+    private void restartBatteryRefresh() {
+        handler.removeCallbacks(batteryRefresh);
+        updateBattery();
+        if (resumed && page == Page.HOME) handler.postDelayed(batteryRefresh, 30000);
+    }
+
+    private void updateBattery() {
+        if (batteryLabel == null) return;
+        Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        int level = battery == null ? -1 : battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = battery == null ? -1 : battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+        batteryLabel.setText(level < 0 || scale <= 0 ? "--%" : Math.round(level * 100f / scale) + "%");
+    }
+
+    private static final class AppEntry {
+        final ResolveInfo info;
+        final String label;
+        final ComponentName component;
+        AppEntry(ResolveInfo info, PackageManager manager) {
+            this.info = info;
+            CharSequence name = info.loadLabel(manager);
+            label = name == null ? info.activityInfo.packageName : name.toString();
+            component = new ComponentName(info.activityInfo.packageName, info.activityInfo.name);
+        }
+    }
+
+    private List<AppEntry> listApps() {
+        PackageManager manager = getPackageManager();
+        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        ArrayList<AppEntry> apps = new ArrayList<>();
+        Set<ComponentName> seen = new HashSet<>();
+        for (ResolveInfo info : manager.queryIntentActivities(intent, 0)) {
+            if (info.activityInfo == null || getPackageName().equals(info.activityInfo.packageName)) continue;
+            AppEntry app = new AppEntry(info, manager);
+            if (seen.add(app.component)) apps.add(app);
+        }
+        Collator collator = Collator.getInstance();
+        apps.sort((a, b) -> collator.compare(a.label, b.label));
+        return apps;
+    }
+
+    private void showApps() {
+        LinearLayout root = root(Page.APPS);
+        titleRow(root, "Apps");
+        List<AppEntry> apps = listApps();
+        if (apps.isEmpty()) root.addView(text("No launchable apps found.", 16, MUTED, false));
+        ListView list = new ListView(this);
+        list.setDivider(null);
+        list.setAdapter(new BaseAdapter() {
+            @Override public int getCount() { return apps.size(); }
+            @Override public Object getItem(int position) { return apps.get(position); }
+            @Override public long getItemId(int position) { return position; }
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                LinearLayout row;
+                if (convertView == null) {
+                    row = new LinearLayout(HeroLauncherActivity.this);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(6), dp(5), dp(6), dp(5));
+                    row.setMinimumHeight(dp(48));
+                    ImageView icon = new ImageView(HeroLauncherActivity.this);
+                    row.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(34)));
+                    TextView title = text("", 17, INK, false);
+                    title.setMaxLines(2);
+                    title.setPadding(dp(9), 0, 0, 0);
+                    row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+                } else row = (LinearLayout)convertView;
+                AppEntry app = apps.get(position);
+                ((ImageView)row.getChildAt(0)).setImageDrawable(app.info.loadIcon(getPackageManager()));
+                ((TextView)row.getChildAt(1)).setText(app.label);
+                return row;
+            }
+        });
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            AppEntry app = apps.get(position);
+            Intent intent = new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setComponent(app.component)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            open(intent, "Unable to launch " + app.label);
+        });
+        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private String homeStatus() {
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo selected = getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+        return selected != null && selected.activityInfo != null &&
+            getPackageName().equals(selected.activityInfo.packageName)
+            ? "Default Home: Hero Launcher" : "Default Home: other or not selected";
+    }
+
+    private void chooseHome() {
+        if (!open(new Intent(Settings.ACTION_HOME_SETTINGS), null))
+            open(new Intent(Settings.ACTION_SETTINGS), "Home settings unavailable on this firmware");
+    }
+
+    private boolean open(Intent intent, String error) {
+        try {
+            startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException ex) {
+            if (error != null) Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+    }
+
+    private void showSettings() {
+        LinearLayout root = root(Page.SETTINGS);
+        titleRow(root, "Settings");
+        LinearLayout body = scrollContent(root);
+        defaultLabel = text(homeStatus(), 15, ACCENT, false);
+        body.addView(defaultLabel);
+        fullButton(body, "Choose default Home", this::chooseHome);
+        fullButton(body, "Android Settings", () -> open(new Intent(Settings.ACTION_SETTINGS), "Settings unavailable"));
+        fullButton(body, "Hardware", this::showHardware);
+        fullButton(body, "Input test", this::showInput);
+        body.addView(text("Hero Launcher 0.1.0", 13, MUTED, false));
+    }
+
+    private void copy(String value) {
+        ClipboardManager clipboard = (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("GS37 diagnostics", value));
+            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showHardware() {
+        LinearLayout root = root(Page.HARDWARE);
+        titleRow(root, "Hardware");
+        LinearLayout body = scrollContent(root);
+        String description = GS37SensorCatalog.describe(this);
+        fullButton(body, "Copy sensor list", () -> copy(description));
+        body.addView(text(description, 16, INK, false));
+    }
+
+    private void showInput() {
+        LinearLayout root = root(Page.INPUT);
+        titleRow(root, "Input test");
+        LinearLayout actions = new LinearLayout(this);
+        rowButton(actions, "Copy", () -> copy(inputLog()));
+        rowButton(actions, "Clear", () -> { inputEvents.clear(); refreshInput(); });
+        root.addView(actions);
+        LinearLayout body = scrollContent(root);
+        body.addView(text("Rotate the dial or press a button. System-reserved events may not reach this app.",
+            14, MUTED, false));
+        inputText = text("", 15, INK, false);
+        body.addView(inputText);
+        refreshInput();
+    }
+
+    private String inputLog() {
+        return inputEvents.isEmpty() ? "No app-visible input yet." : String.join("\n", inputEvents);
+    }
+
+    private void refreshInput() {
+        if (inputText != null) inputText.setText(inputLog());
+    }
+
+    private void record(String event) {
+        if (inputEvents.size() >= 20) inputEvents.removeLast();
+        inputEvents.addFirst(event);
+        refreshInput();
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (page == Page.INPUT && event.getAction() == KeyEvent.ACTION_DOWN) {
+            record(KeyEvent.keyCodeToString(event.getKeyCode()) +
+                " scan=" + event.getScanCode() + " repeat=" + event.getRepeatCount() +
+                " source=0x" + Integer.toHexString(event.getSource()));
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (page == Page.INPUT && event.getAction() == MotionEvent.ACTION_SCROLL) {
+            record(String.format(Locale.ROOT, "SCROLL axis=%.2f v=%.2f h=%.2f source=0x%x",
+                event.getAxisValue(MotionEvent.AXIS_SCROLL),
+                event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+                event.getAxisValue(MotionEvent.AXIS_HSCROLL), event.getSource()));
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override public void onBackPressed() {
+        if (page == Page.INPUT || page == Page.HARDWARE) {
+            showSettings();
+        } else if (page != Page.HOME) {
+            showHome();
+        } else if (!homeStatus().equals("Default Home: Hero Launcher")) {
+            // Ordinary app mode stays escapable. The system controls Home selection.
+            super.onBackPressed();
+        }
+    }
+}

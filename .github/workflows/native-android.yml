@@ -1,0 +1,69 @@
+name: GS37 Native Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      signed_release:
+        description: Build with the repository owner's release signing secrets
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'NativeAndroid~/**'
+      - '.github/workflows/native-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: NativeAndroid~
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK platform and build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build debug APK
+        if: ${{ !inputs.signed_release }}
+        run: |
+          gradle --no-daemon :app:assembleDebug
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
+      - name: Build signed release APK
+        if: ${{ inputs.signed_release }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.GS37_KEYSTORE_BASE64 }}
+          GS37_STORE_PASSWORD: ${{ secrets.GS37_STORE_PASSWORD }}
+          GS37_KEY_ALIAS: ${{ secrets.GS37_KEY_ALIAS }}
+          GS37_KEY_PASSWORD: ${{ secrets.GS37_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$GS37_STORE_PASSWORD" ] || [ -z "$GS37_KEY_ALIAS" ] || [ -z "$GS37_KEY_PASSWORD" ]; then
+            echo "Configure all four GS37 signing secrets before requesting a signed release."
+            exit 1
+          fi
+          umask 077
+          export GS37_KEYSTORE_PATH="$RUNNER_TEMP/gs37-release.jks"
+          trap 'rm -f "$GS37_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$GS37_KEYSTORE_PATH"
+          unset KEYSTORE_BASE64
+          gradle --no-daemon :app:assembleRelease
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GS37HeroLauncher-APK
+          path: NativeAndroid~/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
