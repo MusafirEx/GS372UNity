@@ -1,4 +1,4 @@
-# GS37 HeroLauncher — Native Android 0.1.5
+# GS37 HeroLauncher — Native Android 0.1.6
 
 This is the native Android companion to the Unity package in this repository. It is a separate Java/Gradle application; it does not require Unity, Android Studio, AndroidX, or any game engine. Its source folder ends in `~` to keep native implementation files outside Unity's package asset import.
 
@@ -7,9 +7,9 @@ This is the native Android companion to the Unity package in this repository. It
 - Ordinary app launch and optional Android Home launcher registration (user chooses the default).
 - Home screen with device-local clock, date, battery percentage, and lightweight original Scout placeholder animation.
 - App drawer for launchable installed apps, Android Settings, and a way to change the default Home app.
-- Hardware catalog through Android SensorManager (metadata) and an explicit user-started accelerometer step estimate that can run with the screen off.
+- Hardware catalog through Android SensorManager (metadata) and automatic daily step estimates and manually started workouts that can run with the screen off.
 - Input test with app-visible key codes, scan codes and scroll-axis data; explicitly copy or clear.
-- No INTERNET permission, automatic upload, forced default launcher, root, or USB requirement. Step tracking in the background is explicitly started/stopped by the user.
+- No INTERNET permission, automatic upload, forced default launcher, root, or USB requirement. Daily steps run automatically after the launcher is first opened and permission requirements are met; workouts require explicit Start/Stop.
 
 The hero is a replaceable placeholder, not a completed RPG character or gameplay system. Add your own transparent sprite images as `app/src/main/assets/hero/idle_000.png`, `idle_001.png`, etc. Up to 24 decoded frames are used and large images are downsampled. The animation requests about 12 FPS only while the Home view is visible and focused.
 
@@ -30,16 +30,36 @@ The tested GS37 emits `KEYCODE_DPAD_UP` (scan 103) and `KEYCODE_DPAD_DOWN` (scan
 - The Activity no longer sets `FLAG_SECURE`, so normal Android screenshot and screen-sharing behavior is available subject to device policy. Input test logs app-visible key events without taking ownership of the screenshot shortcut.
 - Short Back navigation, rotary scrolling and Power/Home handling are unchanged. Verify on the physical watch that a long Back captures the launcher and short Back still navigates correctly.
 
-## Native step counter (0.1.4)
+## Daily steps and manual workouts (0.1.6)
 
-Open **Settings > Activity** and tap **Start**. The native service listens to accelerometer type 1 at a requested 25 Hz (40,000 microseconds) and feeds ordered sensor timestamps to the Java port of the existing Unity `GS37StepEstimator`. This works without a hardware step counter. It uses orientation-independent magnitude, filtering, hysteresis and cadence confirmation rather than assuming each movement is a step. The actual frequency depends on firmware.
+Open the launcher once to enable daily tracking. The Home screen shows today's estimated steps, with the total stored locally and reset when the device's local calendar day changes. Normal Android process restarts and BOOT_COMPLETED can resume daily tracking after initialization (not after a force-stop or if firmware blocks it). Only daily tracking resumes automatically; workouts never auto-start or auto-resume.
 
-- The page shows estimated steps, sample count, estimated frequency, sensitivity threshold, sensor name, magnitude and registration status. **Copy** exports this summary explicitly. No raw event history is stored.
-- Use **More sensitive** (lower threshold) or **Less sensitive** (higher threshold), and **Reset** to clear the in-memory count. The home screen shows the session total. Start/Stop and sensitivity controls are manual; there is no automatic collection.
-- **0.1.5 screen-off fix:** a user-started foreground service owns the accelerometer listener and a partial CPU wake lock. The display can turn off, UI polling stops on Activity pause, and sampling continues independently subject to Android/firmware. A persistent foreground notification offers Stop. Tap **Stop** in the app or notification to unregister the listener and release the wake lock. Active recording can increase battery drain. The service is not restarted automatically after Android kills the process or a reboot; in-memory totals are retained only while the process survives, including Activity recreation. The Activity no longer stops the service on pause/destroy. On Android 14+, the health foreground service requires Activity Recognition permission; on Android 13+, notification permission is optional and requested before starting. The tested GS37 Android 8.1 needs no runtime permission for this raw accelerometer session. The Activity report shows whether the CPU wake lock is held. Vendor power management may still interrupt sampling; validate on the real watch.
-- The build runs standalone JVM regression checks on synthetic stationary, periodic, isolated-movement and interrupted signals, invalid events and reset behavior. Device testing is still required: wrist gestures and sampling can affect the estimates. Test at rest and count a known walk manually. This is an experimental game input, not a medical or precision fitness measurement.
+Open **Settings > Activity**, select a mode, and tap **Start workout**. Tap **Stop workout** in the app or notification to end the workout, without stopping daily steps. Only one workout can run at a time; mode selection and sensitivity changes are locked during it. Each new session begins at zero.
 
-Implementation: `GS37StepService.java`, `GS37StepCounter.java` and `GS37StepEstimator.java`. The algorithm is ported from our Unity implementation, without importing VitalWear code, firmware, DIM assets, or Wear OS libraries. [VitalWear](https://github.com/cfogrady/VitalWear) is a design reference for separating activity tracking from future gameplay, training and persistence.
+| Mode | Unit | Experimental detector |
+| --- | --- | --- |
+| Walking | steps | Existing magnitude/cadence algorithm |
+| Running | steps | Shorter cadence interval and higher step threshold |
+| Punching | punches | High-pass acceleration impulse followed by recovery |
+| Sit-up | reps | Gravity-direction excursion and return; watch arm held against chest |
+| Squat | reps | Motion bout with quiet start and end; pause between reps |
+| Push-up | reps | Motion bout with quiet start and end; pause between reps |
+
+Steps during Walking/Running are added to the daily total exactly once. During the four non-step workout modes the daily step estimator is deliberately suspended to avoid counting exercise arm movements as steps; it resumes automatically after Stop. Outside a manually selected workout, the daily estimator runs normally. No automatic activity classification is implemented.
+
+The native foreground service owns one accelerometer listener, requesting 25 Hz (40,000 microseconds), and a partial CPU wake lock even when the display is off. UI polling stops on Activity pause, not sensor collection. Daily tracking is sticky and starts on boot after initialization, but the operating system or OEM firmware can still interrupt or kill the service. The always-on software counter can noticeably increase battery drain, particularly on GS37. This is not a low-power hardware pedometer.
+
+Daily values and step sensitivity are saved in local SharedPreferences at most about every five seconds and on orderly service shutdown. Abrupt process death can lose the latest unsaved steps; an interrupted workout is not resumed and completed workout summaries are process-local. On Android 14+, Activity Recognition permission is required for the health foreground service; notifications are optional on Android 13+. The tested GS37 Android 8.1 needs no runtime permission for raw acceleration.
+
+### Calibration and CSV
+
+Every rep detector is a provisional estimate, not a calibrated classifier. A wrist-only accelerometer may not reliably observe squat or push-up repetitions; use about one second of stationary starting posture and a brief pause between reps. Punches are detected from the watch-wearing hand only. The requested 25 Hz sampling may miss rapid punches.
+
+Enable **Record sensor CSV** before starting a workout to record timestamp relative to session start, X/Y/Z acceleration (m/s²), mode, workout count, and daily steps. Recording stops at 15,000 samples (about 10 minutes at 25 Hz), but the workout continues. **Export latest CSV** after stopping uses Android's document picker; if the firmware lacks one, the CSV remains private in app storage. A new opted-in recording replaces the previous CSV. **Copy diagnostics** provides counts, measured rate, sensitivity, sensor name and wake lock status. No raw data is uploaded.
+
+Build regression tests include synthetic stationary/noise, walking and running cadence, manual session isolation, midnight rollover, no duplicated daily steps, non-step exclusions, motion bouts, orientation cycles, and sampling gaps. Test the actual watch with 100 walking steps, screen off, then 20 counted repetitions in each workout and compare the CSV. No medical or precision fitness claims are made.
+
+Implementation: `GS37StepService.java`, `GS37BootReceiver.java`, `GS37StepCounter.java`, `GS37ActivityEngine.java`, `GS37StepEstimator.java`, `GS37RepEstimator.java`. No VitalWear code, firmware, DIM assets, or Wear OS libraries are imported.
 
 ## Build in GitHub Actions
 
@@ -79,11 +99,11 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 The Unity UPM root and the native application have independent versions and build pipelines. Keep firmware findings consistent across implementations; do not copy physiological values from private diagnostic reports into the source tree.
 
-| Capability | Unity (root) | Native 0.1.5 |
+| Capability | Unity (root) | Native 0.1.6 |
 | --- | --- | --- |
 | Sensor IDs and scan | `Runtime/GS37SensorInfo.cs`, `GS37SensorManager.cs` | `GS37SensorCatalog.java` (metadata) |
 | HEART_RATE 65599, SPO2 65596, VP 65598 | `GS37Health.cs` | Constants/reference only; decoding and runtime sampling not ported yet |
-| Accelerometer-based steps | `GS37StepEstimator.cs`, `GS37StepCounter.cs` | Java estimator + screen-off foreground service, physical calibration pending |
+| Accelerometer-based steps | `GS37StepEstimator.cs`, `GS37StepCounter.cs` | Java estimator + automatic daily steps, six manual workout modes and optional CSV; physical calibration pending |
 | Rotary dial/back button | Not mapped | Input test plus provisional standard Back/rotary handling; vendor mapping not assumed |
 | Launcher | Unity diagnostic panel only | Home registration, app drawer, native hero view |
 
@@ -98,4 +118,4 @@ See [root README](../README.md) for detailed sensor semantics and Unity APIs. Bu
 - 0.1.4: Foreground accelerometer step estimate, Activity screen, synthetic regression checks and home session count.
 - 0.1.5: User-started foreground service and partial wake lock for screen-off tracking; no algorithm retuning.
 - Next: Native health sensor live streams, saved hero progression, population of an original hero asset library.
-- Later: optional foreground activity tracking with appropriate lifecycle and battery tests.
+- 0.1.6: Automatic local-date daily steps; manually selected workouts, screen-off service, optional CSV and synthetic regression tests. Device calibration/battery tests pending.

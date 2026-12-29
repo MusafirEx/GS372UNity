@@ -31,13 +31,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Test native step estimator (JVM)
+      - name: Test native step and activity estimators (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/gs37-step-test"
           javac --release 8 -d "$RUNNER_TEMP/gs37-step-test" \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37StepEstimator.java \
-            tests/GS37StepEstimatorTest.java
+            app/src/main/java/com/musafirex/gs37/herolauncher/GS37ActivityEngine.java \
+            app/src/main/java/com/musafirex/gs37/herolauncher/GS37RepEstimator.java \
+            tests/GS37StepEstimatorTest.java tests/GS37ActivityEngineTest.java
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37StepEstimatorTest
+          java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37ActivityEngineTest
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:

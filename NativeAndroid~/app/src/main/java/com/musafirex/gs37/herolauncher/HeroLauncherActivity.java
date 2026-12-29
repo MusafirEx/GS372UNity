@@ -28,6 +28,10 @@ import android.view.ViewGroup;
 import android.view.ViewConfiguration;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.ArrayAdapter;
+import android.widget.AdapterView;
+import android.widget.Spinner;
+import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -36,6 +40,8 @@ import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.text.Collator;
+import java.io.FileInputStream;
+import java.io.OutputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -55,9 +61,14 @@ public final class HeroLauncherActivity extends Activity {
     private TextView batteryLabel, defaultLabel, inputText;
     private static final int STEP_PERMISSION_REQUEST = 371;
     private GS37StepCounter stepCounter;
-    private boolean notificationPermissionAsked, startAfterPermission;
-    private TextView heroName, activitySteps, activityDetails;
-    private Button stepButton;
+    private boolean notificationPermissionAsked, activityPermissionAsked, permissionPending;
+    private static final int EXPORT_CSV_REQUEST = 372;
+    private GS37ActivityEngine.Mode selectedMode = GS37ActivityEngine.Mode.WALKING;
+    private boolean recordRequested;
+    private TextView heroName, activitySteps, activityDetails, dailyStepsLabel, workoutHint;
+    private Button stepButton, exportButton, lessButton, moreButton;
+    private Spinner modeSpinner;
+    private CheckBox recordCheck;
     private ListView appList;
     private ScrollView activeScroll;
     private final ArrayDeque<String> inputEvents = new ArrayDeque<>();
@@ -74,7 +85,7 @@ public final class HeroLauncherActivity extends Activity {
         @Override public void run() {
             if (!resumed || (page != Page.HOME && page != Page.ACTIVITY)) return;
             updateStepViews();
-            if (stepCounter.isCounting() || stepCounter.isTransitioning()) handler.postDelayed(this, 500);
+            handler.postDelayed(this, 500);
         }
     };
 
@@ -100,7 +111,7 @@ public final class HeroLauncherActivity extends Activity {
         } else if (page == Page.SETTINGS && defaultLabel != null) {
             defaultLabel.setText(homeStatus());
         }
-        startIfPermissionReady();
+        ensureDailyTracking(false);
         restartStepRefresh();
     }
 
@@ -110,7 +121,7 @@ public final class HeroLauncherActivity extends Activity {
         handler.removeCallbacks(batteryRefresh);
         handler.removeCallbacks(stepRefresh);
         // Only UI polling stops when the display goes dark or another app opens.
-        // The user-started foreground service owns the sensor subscription.
+        // The automatic daily foreground service owns the sensor subscription.
         super.onPause();
     }
 
@@ -131,8 +142,10 @@ public final class HeroLauncherActivity extends Activity {
         handler.removeCallbacks(batteryRefresh);
         handler.removeCallbacks(stepRefresh);
         batteryLabel = defaultLabel = inputText = null;
-        heroName = activitySteps = activityDetails = null;
-        stepButton = null;
+        heroName = activitySteps = activityDetails = dailyStepsLabel = workoutHint = null;
+        stepButton = exportButton = lessButton = moreButton = null;
+        modeSpinner = null;
+        recordCheck = null;
         appList = null;
         activeScroll = null;
         LinearLayout root = new LinearLayout(this);
@@ -375,7 +388,7 @@ public final class HeroLauncherActivity extends Activity {
         fullButton(body, "Activity", this::showActivity);
         fullButton(body, "Hardware", this::showHardware);
         fullButton(body, "Input test", this::showInput);
-        body.addView(text("Hero Launcher 0.1.5", 13, MUTED, false));
+        body.addView(text("Hero Launcher 0.1.6", 13, MUTED, false));
     }
 
     private void copy(String value) {
@@ -390,38 +403,75 @@ public final class HeroLauncherActivity extends Activity {
         LinearLayout root = root(Page.ACTIVITY);
         titleRow(root, "Activity", this::showSettings);
         LinearLayout body = scrollContent(root);
-        activitySteps = text("", 31, ACCENT, true);
+        dailyStepsLabel = text("", 21, ACCENT, true);
+        body.addView(dailyStepsLabel);
+        body.addView(text("Workout", 16, INK, true));
+        GS37ActivityEngine engine = stepCounter.getEngine();
+        if (engine.isTraining()) selectedMode = engine.mode();
+        modeSpinner = new Spinner(this);
+        ArrayAdapter<GS37ActivityEngine.Mode> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, GS37ActivityEngine.Mode.values());
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        modeSpinner.setAdapter(adapter);
+        modeSpinner.setBackground(rounded(PANEL));
+        modeSpinner.setSelection(selectedMode.ordinal());
+        body.addView(modeSpinner, new LinearLayout.LayoutParams(-1, dp(46)));
+        workoutHint = text("", 13, MUTED, false);
+        body.addView(workoutHint);
+        activitySteps = text("", 29, ACCENT, true);
         activitySteps.setGravity(Gravity.CENTER);
         body.addView(activitySteps);
+        recordCheck = new CheckBox(this);
+        recordCheck.setText("Record sensor CSV");
+        recordCheck.setTextColor(INK);
+        recordCheck.setChecked(recordRequested);
+        recordCheck.setOnCheckedChangeListener((v, checked) -> recordRequested = checked);
+        body.addView(recordCheck);
         stepButton = button("Start", () -> {
-            if (stepCounter.isCounting()) GS37StepService.requestStop(this);
-            else if (resumed && !stepCounter.isTransitioning()) startStepSession();
+            if (engine.isTraining()) {
+                stepCounter.stopWorkout();
+                GS37StepService.refreshNotification();
+            } else if (!stepCounter.isCounting()) {
+                ensureDailyTracking(true);
+            } else if (resumed) {
+                if (stepCounter.startWorkout(selectedMode, recordRequested)) GS37StepService.refreshNotification();
+            }
             restartStepRefresh();
         });
         body.addView(stepButton, new LinearLayout.LayoutParams(-1, dp(44)));
-        LinearLayout sensitivity = new LinearLayout(this);
-        rowButton(sensitivity, "Less sensitive", () -> changeThreshold(0.1));
-        rowButton(sensitivity, "More sensitive", () -> changeThreshold(-0.1));
-        body.addView(sensitivity);
-        LinearLayout controls = new LinearLayout(this);
-        rowButton(controls, "Reset", () -> {
-            stepCounter.reset();
-            restartStepRefresh();
+        modeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (!engine.isTraining()) selectedMode = GS37ActivityEngine.Mode.values()[position];
+                if (view instanceof TextView) ((TextView)view).setTextColor(INK);
+                updateStepViews();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
-        rowButton(controls, "Copy", () -> copy(stepSummary()));
-        body.addView(controls);
-        activityDetails = text("", 15, INK, false);
+        LinearLayout sensitivity = new LinearLayout(this);
+        lessButton = button("Less sensitive", () -> changeThreshold(0.1));
+        moreButton = button("More sensitive", () -> changeThreshold(-0.1));
+        sensitivity.addView(lessButton, new LinearLayout.LayoutParams(0, dp(43), 1));
+        sensitivity.addView(moreButton, new LinearLayout.LayoutParams(0, dp(43), 1));
+        body.addView(sensitivity);
+        fullButton(body, "Copy diagnostics", () -> copy(stepSummary()));
+        exportButton = button("Export latest CSV", this::exportCsv);
+        body.addView(exportButton, new LinearLayout.LayoutParams(-1, dp(44)));
+        activityDetails = text("", 14, INK, false);
         body.addView(activityDetails);
-        body.addView(text("Tracking can continue with the screen off. Tap Stop when finished to save battery. Counts reset if Android kills the app process.", 13, MUTED, false));
+        body.addView(text("Daily steps run automatically. Start/Stop affects only your workout. " +
+                "Rep estimates are experimental. Keep still for one second before the first rep. " +
+                "CSV recording is optional, limited to 15,000 samples, and stays on device until exported.",
+                13, MUTED, false));
         restartStepRefresh();
     }
 
-    private void startStepSession() {
+    private void ensureDailyTracking(boolean retryPermission) {
+        if (!resumed || permissionPending || stepCounter.isCounting() || stepCounter.isTransitioning()) return;
         ArrayList<String> needed = new ArrayList<>();
-        // API 34+ health foreground services need a qualifying permission.
-        // The tested Android 8.1 unit needs no runtime permission for raw acceleration.
         if (Build.VERSION.SDK_INT >= 34 &&
                 checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) {
+            if (activityPermissionAsked && !retryPermission) return;
+            activityPermissionAsked = true;
             needed.add(Manifest.permission.ACTIVITY_RECOGNITION);
         }
         if (Build.VERSION.SDK_INT >= 33 && !notificationPermissionAsked &&
@@ -430,68 +480,104 @@ public final class HeroLauncherActivity extends Activity {
             needed.add(Manifest.permission.POST_NOTIFICATIONS);
         }
         if (!needed.isEmpty()) {
+            permissionPending = true;
             requestPermissions(needed.toArray(new String[0]), STEP_PERMISSION_REQUEST);
-        } else {
-            GS37StepService.requestStart(this);
+            return;
         }
+        stepCounter.enableAutoStart();
+        GS37StepService.requestStart(this);
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode != STEP_PERMISSION_REQUEST) return;
+        permissionPending = false;
         if (Build.VERSION.SDK_INT >= 34 &&
                 checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) {
             if (!stepCounter.isCounting()) stepCounter.stop("Activity recognition permission required");
-            restartStepRefresh();
-            return;
-        }
-        // Notification permission is optional; Android may hide the notification
-        // in the shade if denied, but the service remains user-stop-able in the app.
-        startAfterPermission = true;
-        startIfPermissionReady();
-    }
-
-    private void startIfPermissionReady() {
-        if (!startAfterPermission || !resumed) return;
-        startAfterPermission = false;
-        if (page == Page.ACTIVITY) GS37StepService.requestStart(this);
+        } else ensureDailyTracking(false);
         restartStepRefresh();
     }
 
     private void changeThreshold(double delta) {
-        GS37StepEstimator estimator = stepCounter.getEstimator();
-        double next = Math.max(0.2, Math.min(3.0,
-                Math.round((estimator.getThreshold() + delta) * 100.0) / 100.0));
-        if (next != estimator.getThreshold()) estimator.setThreshold(next);
+        double next = Math.round((stepCounter.getEngine().sensitivity() + delta) * 100.0) / 100.0;
+        stepCounter.setSensitivity(next);
         restartStepRefresh();
     }
 
+    private void exportCsv() {
+        if (stepCounter.getEngine().isTraining() || !stepCounter.getRecordFile().isFile()) return;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("text/csv")
+                .putExtra(Intent.EXTRA_TITLE, "GS37-activity.csv");
+        try { startActivityForResult(intent, EXPORT_CSV_REQUEST); }
+        catch (ActivityNotFoundException ex) {
+            Toast.makeText(this, "No document picker. CSV remains in app storage.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != EXPORT_CSV_REQUEST || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        try (FileInputStream input = new FileInputStream(stepCounter.getRecordFile());
+                OutputStream output = getContentResolver().openOutputStream(data.getData())) {
+            if (output == null) throw new java.io.IOException("Output unavailable");
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = input.read(buffer)) != -1) output.write(buffer, 0, n);
+            Toast.makeText(this, "CSV exported", Toast.LENGTH_SHORT).show();
+        } catch (Exception ex) {
+            Toast.makeText(this, "CSV export failed", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private String stepSummary() {
-        GS37StepEstimator e = stepCounter.getEstimator();
+        GS37ActivityEngine e = stepCounter.getEngine();
         return String.format(Locale.ROOT,
-                "Status: %s\nCPU wake lock: %s\nSensor: %s (type 1)\nEstimated steps: %d\nSamples: %d\nRequested rate: 25 Hz\nEst. rate: %.1f Hz\nThreshold: %.2f m/s²\nMagnitude: %.2f m/s²",
+                "Status: %s\nCPU wake lock: %s\nSensor: %s (type 1)\nDate: %s\nDaily steps: %d\nWorkout: %s\nWorkout status: %s\nWorkout count: %d\nWorkout seconds: %d\nWorkout samples: %d\nSensor samples: %d\nRequested rate: 25 Hz\nEst. rate: %.1f Hz\nStep threshold: %.2f m/s²\nMagnitude: %.2f m/s²\n%s",
                 stepCounter.getStatus(), stepCounter.isWakeLockHeld() ? "Held" : "Released",
-                stepCounter.getSensorName(), e.getSteps(),
-                e.getSamples(), e.getEstimatedHz(), e.getThreshold(), e.getMagnitude());
+                stepCounter.getSensorName(), e.day(), stepCounter.getDailySteps(),
+                e.mode() == null ? "None" : e.mode().label,
+                e.isTraining() ? "Running" : "Stopped", e.count(), stepCounter.getWorkoutSeconds(),
+                e.samples(), stepCounter.getSamples(), stepCounter.getRate(), e.sensitivity(),
+                stepCounter.getMagnitude(), stepCounter.getRecordStatus());
     }
 
     private void updateStepViews() {
         if (stepCounter == null) return;
-        GS37StepEstimator e = stepCounter.getEstimator();
-        if (heroName != null) heroName.setText("SCOUT  |  " + e.getSteps() + " steps");
-        if (activitySteps != null) activitySteps.setText(e.getSteps() + " steps");
-        if (stepButton != null) {
-            stepButton.setEnabled(!stepCounter.isTransitioning());
-            stepButton.setText(stepCounter.isTransitioning() ? "Please wait" : stepCounter.isCounting() ? "Stop" : "Start");
+        GS37ActivityEngine e = stepCounter.getEngine();
+        int daily = stepCounter.getDailySteps();
+        boolean workout = e.isTraining();
+        if (heroName != null) heroName.setText("SCOUT  |  " + daily + " steps");
+        if (dailyStepsLabel != null) dailyStepsLabel.setText("Today: " + daily + " steps");
+        GS37ActivityEngine.Mode displayed = workout ? e.mode() : selectedMode;
+        if (workoutHint != null) workoutHint.setText(displayed.hint + (displayed.isSteps() ? "" : " (Experimental)"));
+        if (activitySteps != null) {
+            boolean same = e.mode() == displayed;
+            activitySteps.setText((same ? e.count() : 0) + " " + displayed.unit +
+                    (workout ? "  |  " + stepCounter.getWorkoutSeconds() + "s" : same ? " (last)" : ""));
         }
+        if (modeSpinner != null) {
+            modeSpinner.setEnabled(!workout);
+            if (workout && modeSpinner.getSelectedItemPosition() != e.mode().ordinal())
+                modeSpinner.setSelection(e.mode().ordinal());
+        }
+        if (recordCheck != null) recordCheck.setEnabled(!workout);
+        if (stepButton != null) {
+            stepButton.setEnabled(!stepCounter.isTransitioning() && !permissionPending);
+            stepButton.setText(stepCounter.isTransitioning() ? "Please wait" : workout ? "Stop workout" :
+                    stepCounter.isCounting() ? "Start workout" : "Enable / retry tracking");
+        }
+        if (exportButton != null) exportButton.setEnabled(!workout && stepCounter.getRecordFile().isFile());
+        if (lessButton != null) lessButton.setEnabled(!workout && selectedMode.isSteps());
+        if (moreButton != null) moreButton.setEnabled(!workout && selectedMode.isSteps());
         if (activityDetails != null) activityDetails.setText(stepSummary());
     }
 
     private void restartStepRefresh() {
         handler.removeCallbacks(stepRefresh);
         updateStepViews();
-        if (resumed && (stepCounter.isCounting() || stepCounter.isTransitioning()) && (page == Page.HOME || page == Page.ACTIVITY))
-            handler.postDelayed(stepRefresh, 500);
+        if (resumed && (page == Page.HOME || page == Page.ACTIVITY)) handler.postDelayed(stepRefresh, 500);
     }
 
     private void showHardware() {

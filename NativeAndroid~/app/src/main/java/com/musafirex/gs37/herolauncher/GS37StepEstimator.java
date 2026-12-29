@@ -6,8 +6,7 @@ package com.musafirex.gs37.herolauncher;
  * All methods are called serially by the owner. Timestamps are sensor nanoseconds.
  */
 public final class GS37StepEstimator {
-    private static final double MIN_INTERVAL = 0.28;
-    private static final double MAX_INTERVAL = 1.5;
+    private final double minInterval, maxInterval;
     private static final double WARMUP_SECONDS = 0.5;
     private static final int REQUIRED_CADENCE = 3;
     private static final double MAX_SAMPLE_GAP = 0.5;
@@ -20,6 +19,14 @@ public final class GS37StepEstimator {
     private int steps;
     private long samples;
     private double estimatedHz, magnitude, filteredMagnitude;
+
+    public GS37StepEstimator() { this(0.28, 1.5, 0.65); }
+
+    GS37StepEstimator(double minInterval, double maxInterval, double threshold) {
+        this.minInterval = minInterval;
+        this.maxInterval = maxInterval;
+        setThreshold(threshold);
+    }
 
     public int getSteps() { return steps; }
     public long getSamples() { return samples; }
@@ -84,14 +91,14 @@ public final class GS37StepEstimator {
 
         if (signal <= -threshold * 0.4) armed = true;
 
-        if (cadence > 0 && elapsed - lastCandidate > MAX_INTERVAL) {
+        if (cadence > 0 && elapsed - lastCandidate > maxInterval) {
             cadence = 0;
             cadenceConfirmed = false;
         }
         if (!armed || signal < threshold) return 0;
         armed = false;
         double interval = elapsed - lastCandidate;
-        if (interval < MIN_INTERVAL) return 0;
+        if (interval < minInterval) return 0;
         if (cadence == 0) {
             cadence = 1;
             lastCandidate = elapsed;
