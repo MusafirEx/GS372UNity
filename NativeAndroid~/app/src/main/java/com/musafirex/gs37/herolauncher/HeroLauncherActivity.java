@@ -54,6 +54,7 @@ public final class HeroLauncherActivity extends Activity {
     private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT, ACTIVITY, WORKOUTS, HERO, DISPLAY, ABOUT }
     private Page page = Page.HOME;
     private HeroView heroView;
+    private GS37UiTheme uiTheme;
     private TextView batteryLabel, inputText;
     private static final int STEP_PERMISSION_REQUEST = 371;
     private GS37StepCounter stepCounter;
@@ -61,7 +62,7 @@ public final class HeroLauncherActivity extends Activity {
     private static final int EXPORT_CSV_REQUEST = 372;
     private GS37ActivityEngine.Mode selectedMode = GS37ActivityEngine.Mode.WALKING;
     private boolean recordRequested;
-    private TextView heroName, activitySteps, activityDetails, dailyStepsLabel, workoutHint;
+    private TextView heroName, heroStatus, activitySteps, activityDetails, dailyStepsLabel, workoutHint;
     private Button stepButton, exportButton, lessButton, moreButton;
     private Button modeButton;
     private RotaryMenuView rotaryMenu;
@@ -91,6 +92,7 @@ public final class HeroLauncherActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        uiTheme = new GS37UiTheme(this);
         heroView = new HeroView(this);
         stepCounter = GS37StepCounter.shared(this);
         showHome();
@@ -147,14 +149,18 @@ public final class HeroLauncherActivity extends Activity {
         }
         rotaryMenu = null;
         rotaryRemainder = 0;
-        heroName = activitySteps = activityDetails = dailyStepsLabel = workoutHint = null;
+        heroName = heroStatus = activitySteps = activityDetails = dailyStepsLabel = workoutHint = null;
         stepButton = exportButton = lessButton = moreButton = null;
         modeButton = null;
         recordCheck = null;
         activeScroll = null;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        if (next == Page.HOME) root.setBackground(uiTheme.homeBackground(this));
+        else if (next == Page.APPS) root.setBackground(uiTheme.drawerBackground(this));
+        else if (next == Page.SETTINGS || next == Page.WORKOUTS)
+            root.setBackground(uiTheme.settingsBackground(this));
+        else root.setBackgroundColor(BG);
         if (next == Page.HOME || next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS) {
             root.setPadding(0, 0, 0, 0);
         } else if (getResources().getConfiguration().isScreenRound()) {
@@ -189,6 +195,8 @@ public final class HeroLauncherActivity extends Activity {
         b.setText(caption);
         b.setTextColor(INK);
         b.setTextSize(14);
+        b.setTypeface(uiTheme.displayFont);
+        b.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, TypedValue.COMPLEX_UNIT_SP);
         b.setMinHeight(dp(42));
         b.setMinimumWidth(0);
         b.setMinWidth(0);
@@ -219,6 +227,9 @@ public final class HeroLauncherActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(button("Back", backAction), new LinearLayout.LayoutParams(dp(64), dp(42)));
         TextView label = text(title, 20, INK, true);
+        label.setTypeface(uiTheme.displayFont);
+        label.setMaxLines(1);
+        label.setAutoSizeTextTypeUniformWithConfiguration(10, 20, 1, TypedValue.COMPLEX_UNIT_SP);
         label.setPadding(dp(8), 0, 0, 0);
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(row, new LinearLayout.LayoutParams(-1, dp(45)));
@@ -238,6 +249,7 @@ public final class HeroLauncherActivity extends Activity {
     private void fitHomeText(TextView label, int min, int max, int lines) {
         label.setGravity(Gravity.CENTER);
         label.setIncludeFontPadding(false);
+        label.setShadowLayer(dp(2), 0, dp(1), GS37UiTheme.SHADOW_COLOR);
         label.setMaxLines(lines);
         label.setAutoSizeTextTypeUniformWithConfiguration(min, max, 1, TypedValue.COMPLEX_UNIT_SP);
     }
@@ -250,7 +262,7 @@ public final class HeroLauncherActivity extends Activity {
         clock.setFormat12Hour("hh:mm");
         clock.setFormat24Hour("HH:mm");
         clock.setTextColor(INK);
-        clock.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        clock.setTypeface(uiTheme.displayFont);
         fitHomeText(clock, 12, 38, 1);
         home.addView(clock);
         batteryLabel = text("", 15, ACCENT, true);
@@ -266,15 +278,14 @@ public final class HeroLauncherActivity extends Activity {
             ((ViewGroup)heroView.getParent()).removeView(heroView);
         home.addView(heroView);
         heroView.setOnClickListener(v -> heroView.greet());
-        heroName = text("", 15, INK, true);
-        fitHomeText(heroName, 8, 15, 3);
+        heroName = text("", 22, INK, true);
+        heroName.setTypeface(uiTheme.displayFont);
+        fitHomeText(heroName, 10, 22, 1);
         home.addView(heroName);
-        Button apps = button("Apps", this::showApps);
-        apps.setMinHeight(0);
-        apps.setMinimumHeight(0);
-        apps.setPadding(0,0,0,0);
-        fitHomeText(apps, 8, 14, 1);
-        home.addView(apps);
+        heroStatus = text("", 14, MUTED, false);
+        fitHomeText(heroStatus, 8, 14, 2);
+        home.addView(heroStatus);
+        // Physical Back opens Apps; no redundant on-screen Apps button.
         heroView.setRunning(resumed);
         restartBatteryRefresh();
         restartStepRefresh();
@@ -322,7 +333,7 @@ public final class HeroLauncherActivity extends Activity {
     }
 
     private void showRotary(LinearLayout root, String title, List<RotaryMenuView.Entry> entries, int initial) {
-        rotaryMenu = new RotaryMenuView(this, title, entries, Math.max(0, initial));
+        rotaryMenu = new RotaryMenuView(this, uiTheme, title, entries, Math.max(0, initial));
         root.addView(rotaryMenu, new LinearLayout.LayoutParams(-1, 0, 1));
         rotaryMenu.requestFocus();
     }
@@ -424,7 +435,8 @@ public final class HeroLauncherActivity extends Activity {
         body.addView(text("GS37 Hero Launcher " + BuildConfig.VERSION_NAME + "\nPack: " + BuildConfig.PACK_ID,
                 16, INK, true));
         body.addView(text(homeStatus(), 14, ACCENT, false));
-        body.addView(text("Swipe left on Home for Settings; swipe right on Settings to return. Crown rotation changes the selected item. Long Back remains a system screenshot shortcut.", 14, MUTED, false));
+        body.addView(text("BIGMACCA font © BIGMACCA 2010 • CC BY-SA 3.0. See bundled ui/FONT-CREDITS.txt.", 13, MUTED, false));
+        body.addView(text("Short Back on Home opens Apps. Swipe left on Home for Settings; swipe right on Settings to return. Crown rotation changes the selected item. Long Back remains a system screenshot shortcut.", 14, MUTED, false));
     }
 
     private void showWorkoutModes() {
@@ -588,10 +600,13 @@ public final class HeroLauncherActivity extends Activity {
         boolean workout = e.isTraining();
         GS37HeroProgress hero = stepCounter.getHero();
         if (heroName != null) {
-            if (hero == null) heroName.setText(BuildConfig.PACK_ID + " | Save unavailable\n" + daily + " steps");
-            else {
+            if (hero == null) {
+                heroName.setText("Save unavailable");
+                if (heroStatus != null) heroStatus.setText(BuildConfig.PACK_ID + "\n" + daily + " steps");
+            } else {
                 long next = hero.nextMilestone();
-                heroName.setText(hero.name() + "\n" + BuildConfig.PACK_ID + " • P" + hero.phase()
+                heroName.setText(hero.name());
+                if (heroStatus != null) heroStatus.setText(BuildConfig.PACK_ID + " • P" + hero.phase()
                         + "\n" + hero.energy() + (next < 0 ? " energy" : "/" + next + " energy")
                         + " | " + daily + " steps");
                 heroView.setPhase(hero.phase());
@@ -750,13 +765,10 @@ public final class HeroLauncherActivity extends Activity {
             showSettings();
         } else if (page != Page.HOME) {
             showHome();
-        } else if (isDefaultHome()) {
-            // The GS37's shared Back/drawer button should open the drawer on Home
-            // when firmware delivers a standard Android Back event.
-            showApps();
         } else {
-            // Ordinary app mode remains escapable; never override the system Home or Power key.
-            super.onBackPressed();
+            // The physical short Back replaces the on-screen Apps button, both in
+            // default launcher and ordinary app mode. System Home/Power still exit.
+            showApps();
         }
     }
 }

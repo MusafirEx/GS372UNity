@@ -6,11 +6,11 @@ import android.view.ViewGroup;
 
 /** Centered normalized safe zones. A round display uses its inscribed circular geometry. */
 final class WatchHomeLayout extends ViewGroup {
-    // clock, battery, date, sprite, status, apps. Fractions of the usable viewport.
+    // clock, battery, date, sprite, hero name, status. No Apps button.
     private static final float[][] ZONES = {
-        {.25f,.075f,.75f,.205f}, {.25f,.205f,.75f,.275f},
-        {.22f,.275f,.78f,.33f}, {.12f,.33f,.88f,.675f},
-        {.15f,.675f,.85f,.825f}, {.30f,.84f,.70f,.925f}
+        {.20f,.065f,.80f,.192f}, {.24f,.192f,.76f,.246f},
+        {.15f,.246f,.85f,.300f}, {.07f,.300f,.93f,.768f},
+        {.12f,.768f,.88f,.839f}, {.08f,.839f,.92f,.945f}
     };
     private final boolean round;
     WatchHomeLayout(Context context, boolean round) { super(context); this.round=round; }

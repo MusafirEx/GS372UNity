@@ -99,7 +99,7 @@ final class HeroView extends View {
         canvas.translate((getWidth() - 160 * scale) / 2, (getHeight() - 150 * scale) / 2);
         canvas.scale(scale, scale);
         paint.setAntiAlias(true);
-        paint.setColor(0xFF173448);
+        paint.setColor(0x88000000);
         canvas.drawOval(37, 125, 123, 139, paint);
         if (!frames.isEmpty()) {
             Bitmap frame = frames.get((int)((now / INTERVAL_MS) % frames.size()));

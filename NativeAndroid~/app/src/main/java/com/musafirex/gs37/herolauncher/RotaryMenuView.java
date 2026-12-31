@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
@@ -13,7 +14,7 @@ import android.view.animation.DecelerateInterpolator;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Screen-shape independent circular menu. Bottom black slot never launches an item. */
+/** Screen-shape independent circular menu. Fixed bottom logo slot never launches an item. */
 final class RotaryMenuView extends View {
     static final class Entry {
         final String label;
@@ -26,6 +27,9 @@ final class RotaryMenuView extends View {
     private final List<Entry> entries;
     private final GS37RotaryModel model;
     private final String title;
+    private final GS37UiTheme theme;
+    private final Paint texturePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final RectF ringRect = new RectF(), logoRect = new RectF();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int slop;
     private float cx, cy, size, ring, radius, downX, downY;
@@ -33,8 +37,9 @@ final class RotaryMenuView extends View {
     private float progress = 1;
     private ValueAnimator animator;
 
-    RotaryMenuView(Context context, String title, List<Entry> entries, int initial) {
+    RotaryMenuView(Context context, GS37UiTheme theme, String title, List<Entry> entries, int initial) {
         super(context);
+        this.theme = theme;
         this.title = title;
         this.entries = new ArrayList<>(entries);
         model = new GS37RotaryModel(entries.size(), initial);
@@ -79,6 +84,12 @@ final class RotaryMenuView extends View {
         size = Math.min(w, h);
         ring = size * .345f;
         radius = size * .09f;
+        float extent = size * .38f;
+        ringRect.set(cx-extent, cy-extent, cx+extent, cy+extent);
+        float logoWidth = size*.26f;
+        float logoHeight = theme.logo == null ? radius*2.2f :
+                logoWidth*theme.logo.getHeight()/theme.logo.getWidth();
+        logoRect.set(cx-logoWidth/2, y(3)-logoHeight/2, cx+logoWidth/2, y(3)+logoHeight/2);
     }
     private float x(float offset) { return cx + ring * (float)Math.sin(offset * Math.PI / 3); }
     private float y(float offset) { return cy - ring * (float)Math.cos(offset * Math.PI / 3); }
@@ -86,14 +97,25 @@ final class RotaryMenuView extends View {
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (size <= 0) return;
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(size * .006f);
-        paint.setColor(0xff29475a);
-        canvas.drawCircle(cx, cy, ring, paint);
-        paint.setStyle(Paint.Style.FILL);
+        if (theme.ring != null) {
+            // The logo is drawn on the original screen background. Do not show the
+            // white track through the transparent pixels of the supplied logo.
+            int saved = canvas.save();
+            if (theme.logo != null) canvas.clipOutRect(logoRect);
+            canvas.drawBitmap(theme.ring, null, ringRect, texturePaint);
+            canvas.restoreToCount(saved);
+        } else {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(size * .006f);
+            paint.setColor(0xff29475a);
+            canvas.drawCircle(cx, cy, ring, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
 
+        int iconLayer = canvas.save();
+        if (theme.logo != null) canvas.clipOutRect(logoRect);
         if (progress < 1 && model.count() > 5) {
-            // Outgoing/incoming meet behind the fixed black slot. Only five icons
+            // Outgoing/incoming meet behind the fixed logo slot. Only five icons
             // occupy the visible arc: shrink/fade one before revealing the other.
             int first = direction > 0 ? -2 : -3;
             int last = direction > 0 ? 3 : 2;
@@ -111,16 +133,17 @@ final class RotaryMenuView extends View {
                 if (index >= 0) drawIcon(canvas, index, offset, 1);
             }
         }
-        // Always draw the hidden-app slot last, like a portal in the ring.
-        paint.setColor(0xff000000);
-        canvas.drawCircle(x(3), y(3), radius*1.10f, paint);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(size*.006f);
-        paint.setColor(0xff29475a);
-        canvas.drawCircle(x(3), y(3), radius*1.10f, paint);
-        paint.setStyle(Paint.Style.FILL);
+        canvas.restoreToCount(iconLayer);
+        // Draw the fixed logo after the icons; it is never a selectable entry.
+        if (theme.logo != null) {
+            canvas.drawBitmap(theme.logo, null, logoRect, texturePaint);
+        } else {
+            // Usable fallback if asset decoding fails.
+            paint.setColor(0xff000000);
+            canvas.drawCircle(x(3), y(3), radius*1.10f, paint);
+        }
 
-        drawLabel(canvas, title, cy-size*.118f, size*.045f, size*.50f, 0xff9fbbc5, false);
+        drawLabel(canvas, title, cy-size*.118f, size*.048f, size*.50f, 0xffc5dce1, true);
         String selected = model.selected() < 0 ? "No items" : entries.get(model.selected()).label;
         drawLabel(canvas, selected, cy+size*.025f, size*.078f, size*.52f, 0xffe8f5f4, true);
         if (model.count() > 0)
@@ -160,11 +183,15 @@ final class RotaryMenuView extends View {
         paint.setAlpha(255);
     }
     private void drawLabel(Canvas canvas, String label, float baseline, float textSize,
-                           float maxWidth, int color, boolean bold) {
-        paint.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                           float maxWidth, int color, boolean display) {
+        paint.setTypeface(display ? theme.displayFont : Typeface.DEFAULT_BOLD);
         paint.setTextSize(textSize);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setColor(color);
+        // Preserve readable app names: shrink to 65% first, then ellipsize.
+        float width = paint.measureText(label);
+        if (width > maxWidth)
+            paint.setTextSize(Math.max(textSize*.65f, textSize*maxWidth/width));
         if (paint.measureText(label) > maxWidth) {
             String suffix = "…";
             int end = label.length();
@@ -172,7 +199,9 @@ final class RotaryMenuView extends View {
                 end = label.offsetByCodePoints(end, -1);
             label = label.substring(0,end)+suffix;
         }
+        paint.setShadowLayer(Math.max(1f, size*.008f), 0, 0, GS37UiTheme.SHADOW_COLOR);
         canvas.drawText(label, cx, baseline, paint);
+        paint.clearShadowLayer();
     }
     @Override public boolean performClick() {
         super.performClick();
@@ -195,7 +224,8 @@ final class RotaryMenuView extends View {
                     rotate(Math.abs(dx)>Math.abs(dy) ? (dx<0?1:-1) : (dy<0?1:-1));
                     return true;
                 }
-                if (near(event.getX(),event.getY(),x(3),y(3),radius*1.15f)) return true;
+                if (logoRect.contains(event.getX(),event.getY()) ||
+                        near(event.getX(),event.getY(),x(3),y(3),radius*1.15f)) return true;
                 for (int offset=-2;offset<=2;offset++) {
                     int index=model.visibleAt(offset);
                     if(index>=0 && near(event.getX(),event.getY(),x(offset),y(offset),radius*1.15f)) {
