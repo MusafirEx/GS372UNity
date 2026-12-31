@@ -54,6 +54,7 @@ public final class HeroLauncherActivity extends Activity {
     private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT, ACTIVITY, WORKOUTS, HERO, DISPLAY, ABOUT }
     private Page page = Page.HOME;
     private HeroView heroView;
+    private WatchHomeLayout homeLayout;
     private GS37UiTheme uiTheme;
     private TextView batteryLabel, inputText;
     private static final int STEP_PERMISSION_REQUEST = 371;
@@ -109,6 +110,7 @@ public final class HeroLauncherActivity extends Activity {
         resumed = true;
         if (page == Page.HOME) {
             heroView.setRunning(true);
+            if (homeLayout != null) homeLayout.setRingRunning(true);
             restartBatteryRefresh();
         }
         ensureDailyTracking(false);
@@ -118,6 +120,7 @@ public final class HeroLauncherActivity extends Activity {
     @Override protected void onPause() {
         resumed = false;
         heroView.setRunning(false);
+        if (homeLayout != null) homeLayout.setRingRunning(false);
         handler.removeCallbacks(batteryRefresh);
         handler.removeCallbacks(stepRefresh);
         // Only UI polling stops when the display goes dark or another app opens.
@@ -127,6 +130,7 @@ public final class HeroLauncherActivity extends Activity {
 
     @Override protected void onDestroy() {
         heroView.setRunning(false);
+        if (homeLayout != null) homeLayout.setRingRunning(false);
         // Activity teardown must not terminate an ongoing service session.
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -140,6 +144,8 @@ public final class HeroLauncherActivity extends Activity {
         Page pageBeforeRoot = page;
         page = next;
         heroView.setRunning(false);
+        if (homeLayout != null) homeLayout.setRingRunning(false);
+        homeLayout = null;
         handler.removeCallbacks(batteryRefresh);
         handler.removeCallbacks(stepRefresh);
         batteryLabel = inputText = null;
@@ -156,10 +162,8 @@ public final class HeroLauncherActivity extends Activity {
         activeScroll = null;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        if (next == Page.HOME) root.setBackground(uiTheme.homeBackground(this));
-        else if (next == Page.APPS) root.setBackground(uiTheme.drawerBackground(this));
-        else if (next == Page.SETTINGS || next == Page.WORKOUTS)
-            root.setBackground(uiTheme.settingsBackground(this));
+        if (next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS)
+            root.setBackground(uiTheme.drawerBackground(this));
         else root.setBackgroundColor(BG);
         if (next == Page.HOME || next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS) {
             root.setPadding(0, 0, 0, 0);
@@ -256,7 +260,9 @@ public final class HeroLauncherActivity extends Activity {
 
     private void showHome() {
         LinearLayout root = root(Page.HOME);
-        WatchHomeLayout home = new WatchHomeLayout(this, getResources().getConfiguration().isScreenRound());
+        WatchHomeLayout home = new WatchHomeLayout(this,
+                getResources().getConfiguration().isScreenRound(), uiTheme.homeRing);
+        homeLayout = home;
         root.addView(home, new LinearLayout.LayoutParams(-1, 0, 1));
         TextClock clock = new TextClock(this);
         clock.setFormat12Hour("hh:mm");
@@ -287,6 +293,7 @@ public final class HeroLauncherActivity extends Activity {
         home.addView(heroStatus);
         // Physical Back opens Apps; no redundant on-screen Apps button.
         heroView.setRunning(resumed);
+        home.setRingRunning(resumed);
         restartBatteryRefresh();
         restartStepRefresh();
     }

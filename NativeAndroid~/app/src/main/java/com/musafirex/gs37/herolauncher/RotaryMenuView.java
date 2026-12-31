@@ -145,7 +145,7 @@ final class RotaryMenuView extends View {
 
         drawLabel(canvas, title, cy-size*.118f, size*.048f, size*.50f, 0xffc5dce1, true);
         String selected = model.selected() < 0 ? "No items" : entries.get(model.selected()).label;
-        drawLabel(canvas, selected, cy+size*.025f, size*.078f, size*.52f, 0xffe8f5f4, true);
+        drawLabel(canvas, selected, cy+size*.025f, size*.058f, size*.52f, 0xffe8f5f4, true);
         if (model.count() > 0)
             drawLabel(canvas, (model.selected()+1)+" / "+model.count(), cy+size*.116f,
                     size*.044f, size*.46f, 0xff55c9cf, false);

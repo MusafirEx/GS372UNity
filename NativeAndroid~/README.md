@@ -1,12 +1,12 @@
-# GS37 HeroLauncher — Native Android 0.1.9
+# GS37 HeroLauncher — Native Android 0.1.10
 
 This is the native Android companion to the Unity package in this repository. It is a separate Java/Gradle application; it does not require Unity, Android Studio, AndroidX, or any game engine. Its source folder ends in `~` to keep native implementation files outside Unity's package asset import.
 
 ## Prototype features
 
 - Ordinary app launch and optional Android Home launcher registration (user chooses the default).
-- GS37 Home with the supplied 240 × 282 background, centered clock, battery, date, six-phase original Scout animation and status. No on-screen Apps button; use short Back.
-- Reusable rotary menu for launchable installed apps, Settings and manual workout selection. Five visible icons, the supplied white rotary ring and fixed gold logo slot support continuous rotation through any number of entries. Each menu has its own supplied background (Workout uses Settings).
+- GS37 Home with a transparent ring background rotating clockwise at six degrees per second behind the original six-phase Scout, centered clock, battery, date and status. No on-screen Apps button; use short Back.
+- Reusable rotary menu for launchable installed apps, Settings and manual workout selection. Five visible icons, the supplied white rotary ring and fixed gold logo slot support continuous rotation through any number of entries. Apps, Settings and Workout selector use the same supplied digital background, with smaller selected-name text.
 - Hardware catalog through Android SensorManager (metadata) and automatic daily step estimates and manually started workouts that can run with the screen off.
 - Input test with app-visible key codes, scan codes and scroll-axis data; explicitly copy or clear.
 - No INTERNET permission, automatic upload, forced default launcher, root, or USB requirement. Daily steps run automatically after the launcher is first opened and permission requirements are met; workouts require explicit Start/Stop.
@@ -61,7 +61,7 @@ Build regression tests include synthetic stationary/noise, walking and running c
 
 Implementation: `GS37StepService.java`, `GS37BootReceiver.java`, `GS37StepCounter.java`, `GS37ActivityEngine.java`, `GS37StepEstimator.java`, `GS37RepEstimator.java`. No VitalWear code, firmware, DIM assets, or Wear OS libraries are imported.
 
-## GS001 original companion trial (0.1.9)
+## GS001 original companion trial (0.1.10)
 
 Only the original gs001 (Mechanical Scout) trial pack is enabled, sharing the application ID from previous releases. The build includes six original visually distinct companion forms with two idle frames apiece. It does not bundle the repository's third-party Texture2D folder or official evolution charts. The original trial progression uses 1 energy per newly confirmed step and 2 per non-step workout rep. Milestones are 0, 30, 100, 250, 500 and 1,000 energy. No battle system is implemented yet.
 
@@ -69,13 +69,12 @@ Private progress is stored in `files/Heroes/gs001.dat` using AES-GCM with a sepa
 
 `gradle -Pgs37Pack=gs001 :app:assembleDebug` builds the sole current pack. The tagged trial prerelease can be published through the workflow. The original sprite files are in `app/src/packs/gs001/assets/hero/phase_XX/`.
 
-## GS37 UI skin (0.1.9)
+## GS37 UI skin (0.1.10)
 
 The shared launcher assets in `app/src/main/assets/ui/` are separate from `gs001` hero progression. The supplied images are bundled unchanged:
 
-- `home.webp`: corrected 240 × 282 Home background.
-- `drawer.webp`: digital App Drawer background.
-- `settings.webp`: mechanical Settings/Workout selector background.
+- `home-ring.webp`: supplied 610 × 610 transparent Home ring, decoded at reduced resolution. The ring is centered behind the hero and rotates clockwise at 6°/second (360° per minute), based on monotonic uptime. Drawing stops when Home is hidden, unfocused or paused.
+- `drawer.webp`: shared digital background for App Drawer, Settings and Workout selector. The two obsolete static backgrounds are not bundled.
 - `rotary-ring.webp`: supplied transparent white ring, downsampled at decode time.
 - `rotary-logo.webp`: fixed gold logo replacing the previous black hidden slot.
 - `bigmacca.ttf`: original supplied BIGMACCA font, used for the clock, hero name, menu labels, headings and buttons; Android sans-serif fallback handles unsupported punctuation/international text. Small statistics and diagnostics remain system-font text.
@@ -120,7 +119,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 The Unity UPM root and the native application have independent versions and build pipelines. Keep firmware findings consistent across implementations; do not copy physiological values from private diagnostic reports into the source tree.
 
-| Capability | Unity (root) | Native 0.1.9 |
+| Capability | Unity (root) | Native 0.1.10 |
 | --- | --- | --- |
 | Sensor IDs and scan | `Runtime/GS37SensorInfo.cs`, `GS37SensorManager.cs` | `GS37SensorCatalog.java` (metadata) |
 | HEART_RATE 65599, SPO2 65596, VP 65598 | `GS37Health.cs` | Constants/reference only; decoding and runtime sampling not ported yet |
@@ -146,3 +145,5 @@ See [root README](../README.md) for detailed sensor semantics and Unity APIs. Bu
 - 0.1.8: Own pack ID gs001, new independent encrypted save namespace, adaptive Home, shared rotary Apps/Settings/workout selection; no changes to the step or exercise engine.
 
 - 0.1.9: User-supplied GS37 Home/Drawer/Settings skin, BIGMACCA font, textured rotary ring and fixed gold logo; removed on-screen Apps button. Pack ID, encrypted save, hero progression and activity algorithms unchanged.
+
+- 0.1.10: Shared Drawer/Settings/Workout digital background, 26% smaller selected-name text, supplied Home ring rotating at 6°/s with visibility-aware rendering. Removed obsolete static backgrounds.

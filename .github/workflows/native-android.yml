@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       publish_trial:
-        description: Publish gs001 v0.1.9 trial to GitHub Releases
+        description: Publish gs001 v0.1.10 trial to GitHub Releases
         type: boolean
         default: false
   push:
@@ -35,7 +35,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Test native step, activity, hero progression and rotary navigation (JVM)
+      - name: Test native step, activity, hero progression, rotary navigation and Home ring speed (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/gs37-step-test"
           javac --release 8 -d "$RUNNER_TEMP/gs37-step-test" \
@@ -44,11 +44,13 @@ jobs:
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37RepEstimator.java \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37HeroProgress.java \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37RotaryModel.java \
-            tests/GS37RotaryModelTest.java tests/GS37StepEstimatorTest.java tests/GS37ActivityEngineTest.java tests/GS37HeroProgressTest.java
+            app/src/main/java/com/musafirex/gs37/herolauncher/GS37HomeRingMotion.java \
+            tests/GS37HomeRingMotionTest.java tests/GS37RotaryModelTest.java tests/GS37StepEstimatorTest.java tests/GS37ActivityEngineTest.java tests/GS37HeroProgressTest.java
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37StepEstimatorTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37ActivityEngineTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37HeroProgressTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37RotaryModelTest
+          java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37HomeRingMotionTest
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -107,10 +109,10 @@ jobs:
           set -euo pipefail
           mapfile -t apks < <(find apk -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          cp "${apks[0]}" GS37-gs001-v0.1.9.apk
+          cp "${apks[0]}" GS37-gs001-v0.1.10.apk
           python3 - <<'PY'
           import hashlib, zipfile
-          with zipfile.ZipFile('GS37-gs001-v0.1.9.apk') as apk:
+          with zipfile.ZipFile('GS37-gs001-v0.1.10.apk') as apk:
               names = apk.namelist()
               assert not any('Texture2D/' in name or 'dim086/' in name for name in names)
               assert 'gs001' in apk.read('assets/pack-info.txt').decode('utf-8')
@@ -119,19 +121,19 @@ jobs:
                   for frame in range(2):
                       assert f'assets/hero/phase_{phase:02d}/idle_{frame:03d}.png' in names
               expected = {
-                  'assets/ui/home.webp': '485c0ca2017828cf32a2784ca591b5213951ba3a9c7243c5dbcabbe71b3b00cf',
+                  'assets/ui/home-ring.webp': '6344a9f98c2a862ea7105f0d8c09af7169463ab3d0503f4b7639ebb7a5c0d15a',
                   'assets/ui/drawer.webp': '7b0d1bc3f589bbfb532f1e749156099cd4473ca1f6b73c02224dcb1be1d459f4',
-                  'assets/ui/settings.webp': '7006b07185fea1ad042f735c8d408c31185e6aec5f5ce7fe128926fac55205a3',
                   'assets/ui/rotary-ring.webp': '2e45f605777483e9a70cca9f92419e9e567c7aa9094a4bccb60e53d1a5091787',
                   'assets/ui/rotary-logo.webp': '089931f45f2e18cdd8e79ac4d774c95d84a8fae3891f645a9401c27c7349b4df',
                   'assets/ui/bigmacca.ttf': 'ca7759b05eedcea29d068fb54c779972d07de1fd1a5340a136029814af2d6458',
               }
               for path, sha in expected.items():
                   assert hashlib.sha256(apk.read(path)).hexdigest() == sha, path
+              assert 'assets/ui/home.webp' not in names and 'assets/ui/settings.webp' not in names
               assert 'CC BY-SA 3.0' in apk.read('assets/ui/FONT-CREDITS.txt').decode('utf-8')
-              print('One original pack; all twelve sprite frames and six exact UI assets verified.')
+              print('One original pack; all twelve sprite frames and five exact UI assets verified.')
           PY
-          gh release create native-v0.1.9-gs001-trial GS37-gs001-v0.1.9.apk \
+          gh release create native-v0.1.10-gs001-trial GS37-gs001-v0.1.10.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "GS37 GS001 trial v0.1.9" \
-            --notes "GS001 visual refresh for GS37: supplied Home, Apps and Settings backgrounds, BIGMACCA font with system fallback, white rotary track and fixed gold logo replacing the hidden black slot. Short Back opens Apps from Home, swipe left opens Settings; swipe right returns. No Home Apps button. Daily steps, manual workouts, sprites and gs001 save unchanged. The v0.1.8 layout/navigation was tested on GS37; v0.1.9 visual/device testing is pending. Debug signing may differ; do not uninstall to preserve existing data."
+            --title "GS37 GS001 trial v0.1.10" \
+            --notes "GS37 GS001: share digital background between Apps, Settings and Workout; smaller selected-name text in rotary menus; replace Home background with supplied rotating ring centered behind hero at 6 degrees/sec (one turn per minute). Animation runs only while Home is visible and focused. Pack, save, sprite frames, activity algorithms and navigation unchanged. Device testing pending. Debug signing may differ; do not uninstall to preserve existing data."
