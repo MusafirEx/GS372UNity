@@ -18,17 +18,24 @@ final class WatchHomeLayout extends ViewGroup {
         {.12f,.768f,.88f,.839f}, {.08f,.839f,.92f,.945f}
     };
     private final boolean round;
-    private final Bitmap homeRing;
+    private final Bitmap background;
+    private final Bitmap[] homeRings;
+    private final boolean hasRing;
+    private final RectF backgroundBounds = new RectF();
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF ringBounds = new RectF();
     private boolean ringRunning;
     private static final long FRAME_DELAY_MS = 66; // roughly 15 FPS; position is time-based
     private final Runnable ringFrame = () -> { if (canAnimateRing()) invalidate(); };
 
-    WatchHomeLayout(Context context, boolean round, Bitmap homeRing) {
+    WatchHomeLayout(Context context, boolean round, Bitmap background, Bitmap[] homeRings) {
         super(context);
         this.round=round;
-        this.homeRing=homeRing;
+        this.background=background;
+        this.homeRings=homeRings.clone();
+        boolean any=false;
+        for (Bitmap image : this.homeRings) if (image != null) any=true;
+        hasRing=any;
         setWillNotDraw(false);
     }
 
@@ -39,18 +46,27 @@ final class WatchHomeLayout extends ViewGroup {
     }
 
     private boolean canAnimateRing() {
-        return ringRunning && homeRing != null && isAttachedToWindow() &&
+        return ringRunning && hasRing && isAttachedToWindow() &&
                 isShown() && getWindowVisibility() == VISIBLE && hasWindowFocus();
     }
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (homeRing == null || ringBounds.isEmpty()) return;
-        int saved=canvas.save();
-        canvas.rotate(GS37HomeRingMotion.angleAt(SystemClock.uptimeMillis()),
-                ringBounds.centerX(), ringBounds.centerY());
-        canvas.drawBitmap(homeRing, null, ringBounds, ringPaint);
-        canvas.restoreToCount(saved);
+        // Static fit-center background is always first, even if every ring fails.
+        if (background != null && !backgroundBounds.isEmpty())
+            canvas.drawBitmap(background, null, backgroundBounds, ringPaint);
+        if (hasRing && !ringBounds.isEmpty()) {
+            long now=SystemClock.uptimeMillis(); // one timestamp for all layers
+            for (int i=0; i<homeRings.length; i++) {
+                Bitmap image=homeRings[i];
+                if (image == null) continue;
+                int saved=canvas.save();
+                canvas.rotate(GS37HomeRingMotion.angleAt(now, GS37HomeRingMotion.speed(i)),
+                        ringBounds.centerX(), ringBounds.centerY());
+                canvas.drawBitmap(image, null, ringBounds, ringPaint);
+                canvas.restoreToCount(saved);
+            }
+        }
         removeCallbacks(ringFrame);
         if (canAnimateRing()) postDelayed(ringFrame, FRAME_DELAY_MS);
     }
@@ -88,8 +104,14 @@ final class WatchHomeLayout extends ViewGroup {
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
         int w=r-l,h=b-t,aw=areaWidth(w,h),ah=areaHeight(w,h);
         int x=(w-aw)/2,y=(h-ah)/2;
-        // Keep the original square texture centered behind the sprite, not the
-        // clock/status text. The background is transparent outside the ring.
+        if (background != null) {
+            // FIT_CENTER: entire image, no crop/stretch; uncovered pixels use BG.
+            float fit=GS37HomeRingMotion.fitScale(w, h, background.getWidth(), background.getHeight());
+            float bw=background.getWidth()*fit, bh=background.getHeight()*fit;
+            backgroundBounds.set((w-bw)/2f, (h-bh)/2f, (w+bw)/2f, (h+bh)/2f);
+        } else backgroundBounds.setEmpty();
+        // All three supplied 512px textures use the SAME square bounds: their
+        // built-in transparent padding defines the relative layer sizes.
         float centerX=w*.5f, centerY=y+ah*(ZONES[3][1]+ZONES[3][3])*.5f;
         float diameter=Math.min(aw*.86f, ah*(ZONES[3][3]-ZONES[3][1])*.98f);
         ringBounds.set(centerX-diameter/2, centerY-diameter/2,

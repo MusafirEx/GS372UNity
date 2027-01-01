@@ -51,10 +51,13 @@ public final class HeroLauncherActivity extends Activity {
     private static final int INK = 0xFFE8F5F4;
     private static final int MUTED = 0xFF9FBBC5;
     private static final int ACCENT = 0xFF55C9CF;
-    private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT, ACTIVITY, WORKOUTS, HERO, DISPLAY, ABOUT }
+    private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT, ACTIVITY, WORKOUTS, HERO, DISPLAY, ABOUT, BACKGROUNDS }
     private Page page = Page.HOME;
     private HeroView heroView;
     private WatchHomeLayout homeLayout;
+    private static final String UI_PREFS = "gs37_ui";
+    private static final String HOME_BACKGROUND = "home_background";
+    private int backgroundIndex;
     private GS37UiTheme uiTheme;
     private TextView batteryLabel, inputText;
     private static final int STEP_PERMISSION_REQUEST = 371;
@@ -93,6 +96,8 @@ public final class HeroLauncherActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        backgroundIndex = GS37HomeRingMotion.backgroundIndex(
+                getSharedPreferences(UI_PREFS, MODE_PRIVATE).getInt(HOME_BACKGROUND, 0));
         uiTheme = new GS37UiTheme(this);
         heroView = new HeroView(this);
         stepCounter = GS37StepCounter.shared(this);
@@ -162,10 +167,10 @@ public final class HeroLauncherActivity extends Activity {
         activeScroll = null;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        if (next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS)
+        if (next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS || next == Page.BACKGROUNDS)
             root.setBackground(uiTheme.drawerBackground(this));
         else root.setBackgroundColor(BG);
-        if (next == Page.HOME || next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS) {
+        if (next == Page.HOME || next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS || next == Page.BACKGROUNDS) {
             root.setPadding(0, 0, 0, 0);
         } else if (getResources().getConfiguration().isScreenRound()) {
             int inset = Math.round(Math.min(getResources().getDisplayMetrics().widthPixels,
@@ -261,7 +266,7 @@ public final class HeroLauncherActivity extends Activity {
     private void showHome() {
         LinearLayout root = root(Page.HOME);
         WatchHomeLayout home = new WatchHomeLayout(this,
-                getResources().getConfiguration().isScreenRound(), uiTheme.homeRing);
+                getResources().getConfiguration().isScreenRound(), uiTheme.homeBackground(backgroundIndex), uiTheme.homeRings);
         homeLayout = home;
         root.addView(home, new LinearLayout.LayoutParams(-1, 0, 1));
         TextClock clock = new TextClock(this);
@@ -400,6 +405,7 @@ public final class HeroLauncherActivity extends Activity {
         entries.add(menuEntry("Activity", android.R.drawable.ic_menu_directions, this::showActivity));
         entries.add(menuEntry("Hero", android.R.drawable.ic_menu_myplaces, this::showHeroDetails));
         entries.add(menuEntry("Display", android.R.drawable.ic_menu_view, this::showDisplay));
+        entries.add(menuEntry("Background", android.R.drawable.ic_menu_gallery, this::showBackgroundPicker));
         entries.add(menuEntry("Hardware", android.R.drawable.ic_menu_manage, this::showHardware));
         entries.add(menuEntry("Input test", android.R.drawable.ic_menu_edit, this::showInput));
         entries.add(menuEntry("Android Settings", android.R.drawable.ic_menu_preferences,
@@ -407,6 +413,21 @@ public final class HeroLauncherActivity extends Activity {
         entries.add(menuEntry("Default Launcher", android.R.drawable.ic_menu_compass, this::chooseHome));
         entries.add(menuEntry("About", android.R.drawable.ic_menu_info_details, this::showAbout));
         showRotary(root, "Settings", entries, settingsSelection);
+    }
+
+    private void showBackgroundPicker() {
+        LinearLayout root = root(Page.BACKGROUNDS);
+        List<RotaryMenuView.Entry> entries = new ArrayList<>();
+        String[] names = {"Red", "Gold", "Blue"};
+        for (int i=0; i<GS37HomeRingMotion.BACKGROUND_COUNT; i++) {
+            final int choice=i;
+            entries.add(new RotaryMenuView.Entry(names[i], uiTheme.homeBackgroundIcon(this, i), () -> {
+                backgroundIndex=choice;
+                getSharedPreferences(UI_PREFS, MODE_PRIVATE).edit().putInt(HOME_BACKGROUND, choice).apply();
+                showHome(); // immediate full-size preview of the chosen, saved background
+            }));
+        }
+        showRotary(root, "Background", entries, backgroundIndex);
     }
 
     private void showHeroDetails() {
@@ -768,7 +789,7 @@ public final class HeroLauncherActivity extends Activity {
         if (page == Page.WORKOUTS) {
             showActivity();
         } else if (page == Page.INPUT || page == Page.HARDWARE || page == Page.ACTIVITY ||
-                page == Page.HERO || page == Page.DISPLAY || page == Page.ABOUT) {
+                page == Page.HERO || page == Page.DISPLAY || page == Page.ABOUT || page == Page.BACKGROUNDS) {
             showSettings();
         } else if (page != Page.HOME) {
             showHome();

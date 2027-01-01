@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       publish_trial:
-        description: Publish gs001 v0.1.11 trial to GitHub Releases
+        description: Publish gs001 v0.1.12 trial to GitHub Releases
         type: boolean
         default: false
   push:
@@ -35,7 +35,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Test native step, activity, hero progression, rotary navigation and Home ring speed (JVM)
+      - name: Test native step, activity, hero progression, rotary navigation and Home layer geometry/speeds (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/gs37-step-test"
           javac --release 8 -d "$RUNNER_TEMP/gs37-step-test" \
@@ -109,10 +109,10 @@ jobs:
           set -euo pipefail
           mapfile -t apks < <(find apk -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          cp "${apks[0]}" GS37-gs001-v0.1.11.apk
+          cp "${apks[0]}" GS37-gs001-v0.1.12.apk
           python3 - <<'PY'
           import hashlib, zipfile
-          with zipfile.ZipFile('GS37-gs001-v0.1.11.apk') as apk:
+          with zipfile.ZipFile('GS37-gs001-v0.1.12.apk') as apk:
               names = apk.namelist()
               assert not any('Texture2D/' in name or 'dim086/' in name for name in names)
               assert 'gs001' in apk.read('assets/pack-info.txt').decode('utf-8')
@@ -121,7 +121,12 @@ jobs:
                   for frame in range(2):
                       assert f'assets/hero/phase_{phase:02d}/idle_{frame:03d}.png' in names
               expected = {
-                  'assets/ui/home-ring.webp': '6344a9f98c2a862ea7105f0d8c09af7169463ab3d0503f4b7639ebb7a5c0d15a',
+                  'assets/ui/home/rotary-3.webp': '3d2b685207761638372e0a035b2d062de8314e047c110dd4aff8e905c6bcbf65',
+                  'assets/ui/home/rotary-1.webp': '51da36ca2f6cda851bd80cd87a1b626fe4dc3229115a0c49ce3fb20ea9b5f936',
+                  'assets/ui/home/rotary-2.webp': 'a26de95af31aaefb5a353705d96bdb6cc1636bc166ee8509d307b4b41265f451',
+                  'assets/ui/home/background-1.webp': '09e33e68399835f241910d9e47b5fc184e31975cbcf08cfd37ec2e26325f12b2',
+                  'assets/ui/home/background-2.webp': '0001e1e76da69bd9a2e47d6057a6e9423f94b50a68c566dd9efcf0dc8484d950',
+                  'assets/ui/home/background-3.webp': '8fb2e2e52b30c09e88e4be2253903bc9169136b22c7e73dbe048f7945699eaa8',
                   'assets/ui/drawer.webp': '7b0d1bc3f589bbfb532f1e749156099cd4473ca1f6b73c02224dcb1be1d459f4',
                   'assets/ui/rotary-ring.webp': '2e45f605777483e9a70cca9f92419e9e567c7aa9094a4bccb60e53d1a5091787',
                   'assets/ui/rotary-logo.webp': '089931f45f2e18cdd8e79ac4d774c95d84a8fae3891f645a9401c27c7349b4df',
@@ -130,11 +135,11 @@ jobs:
               for path, sha in expected.items():
                   assert hashlib.sha256(apk.read(path)).hexdigest() == sha, path
               assert 'assets/ui/home.webp' not in names and 'assets/ui/settings.webp' not in names
-              assert 'assets/ui/bigmacca.ttf' not in names
+              assert 'assets/ui/bigmacca.ttf' not in names and 'assets/ui/home-ring.webp' not in names
               assert 'Airstrike Regular' in apk.read('assets/ui/FONT-CREDITS.txt').decode('utf-8')
-              print('One original pack; all twelve sprite frames and five exact UI assets verified.')
+              print('One original pack; all twelve sprite frames and ten exact UI assets verified.')
           PY
-          gh release create native-v0.1.11-gs001-trial GS37-gs001-v0.1.11.apk \
+          gh release create native-v0.1.12-gs001-trial GS37-gs001-v0.1.12.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "GS37 GS001 trial v0.1.11" \
-            --notes "GS37 GS001 noncommercial trial: replace BIGMACCA with supplied Airstrike Regular 1.1 (2025) for clock, hero name, rotary labels, headings and buttons. System font remains for statistics and diagnostics. UI backgrounds, ring rotating at 6 degrees/sec, navigation, sprites, activity algorithms and save unchanged. Device visual testing pending. Debug signing may differ; do not uninstall to preserve existing data."
+            --title "GS37 GS001 trial v0.1.12" \
+            --notes "GS37 GS001: three supplied Home rotary layers (3 at +6 deg/s, 2 at -8 deg/s, 1 at +4 deg/s) replace the old Home ring. Static fit-center background (Red, Gold, Blue) selected and saved through Settings > Background. Default Red. Menu rotary track, Airstrike font, navigation, sprites, activity algorithms and gs001 save unchanged. Animation renders only while Home is visible/focused. Device visual testing pending. Debug signing may differ; do not uninstall to preserve existing data."

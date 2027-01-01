@@ -15,7 +15,10 @@ final class GS37UiTheme {
     static final int BASE_COLOR = 0xff0b1827;
     static final int SHADOW_COLOR = 0xff071019;
     final Typeface displayFont;
-    final Bitmap ring, logo, homeRing;
+    final Bitmap ring, logo;
+    // Back-to-front: 3 (+6°/s), 2 (-8°/s), 1 (+4°/s).
+    final Bitmap[] homeRings;
+    private final Bitmap[] homeBackgrounds;
     private final Bitmap drawer;
 
     GS37UiTheme(Context context) {
@@ -30,7 +33,16 @@ final class GS37UiTheme {
             font = Typeface.DEFAULT_BOLD;
         }
         displayFont = font;
-        homeRing = bitmap(context, "home-ring.webp", 2);
+        homeRings = new Bitmap[] {
+            bitmap(context, "home/rotary-3.webp", 2),
+            bitmap(context, "home/rotary-2.webp", 2),
+            bitmap(context, "home/rotary-1.webp", 2)
+        };
+        homeBackgrounds = new Bitmap[] {
+            bitmap(context, "home/background-1.webp", 1),
+            bitmap(context, "home/background-2.webp", 1),
+            bitmap(context, "home/background-3.webp", 1)
+        };
         drawer = bitmap(context, "drawer.webp", 1);
         ring = bitmap(context, "rotary-ring.webp", 2); // 1024 -> 512 px on the watch
         logo = bitmap(context, "rotary-logo.webp", 1);
@@ -48,6 +60,15 @@ final class GS37UiTheme {
     }
 
     Drawable drawerBackground(Context context) { return background(context, drawer); }
+
+    Bitmap homeBackground(int index) {
+        return homeBackgrounds[GS37HomeRingMotion.backgroundIndex(index)];
+    }
+
+    Drawable homeBackgroundIcon(Context context, int index) {
+        Bitmap image = homeBackground(index);
+        return image == null ? null : background(context, image);
+    }
 
     private Drawable background(Context context, Bitmap bitmap) {
         if (bitmap == null) return new ColorDrawable(BASE_COLOR);
