@@ -1,4 +1,4 @@
-# GS37 HeroLauncher — Native Android 0.1.10
+# GS37 HeroLauncher — Native Android 0.1.11
 
 This is the native Android companion to the Unity package in this repository. It is a separate Java/Gradle application; it does not require Unity, Android Studio, AndroidX, or any game engine. Its source folder ends in `~` to keep native implementation files outside Unity's package asset import.
 
@@ -61,7 +61,7 @@ Build regression tests include synthetic stationary/noise, walking and running c
 
 Implementation: `GS37StepService.java`, `GS37BootReceiver.java`, `GS37StepCounter.java`, `GS37ActivityEngine.java`, `GS37StepEstimator.java`, `GS37RepEstimator.java`. No VitalWear code, firmware, DIM assets, or Wear OS libraries are imported.
 
-## GS001 original companion trial (0.1.10)
+## GS001 original companion trial (0.1.11)
 
 Only the original gs001 (Mechanical Scout) trial pack is enabled, sharing the application ID from previous releases. The build includes six original visually distinct companion forms with two idle frames apiece. It does not bundle the repository's third-party Texture2D folder or official evolution charts. The original trial progression uses 1 energy per newly confirmed step and 2 per non-step workout rep. Milestones are 0, 30, 100, 250, 500 and 1,000 energy. No battle system is implemented yet.
 
@@ -69,7 +69,7 @@ Private progress is stored in `files/Heroes/gs001.dat` using AES-GCM with a sepa
 
 `gradle -Pgs37Pack=gs001 :app:assembleDebug` builds the sole current pack. The tagged trial prerelease can be published through the workflow. The original sprite files are in `app/src/packs/gs001/assets/hero/phase_XX/`.
 
-## GS37 UI skin (0.1.10)
+## GS37 UI skin (0.1.11)
 
 The shared launcher assets in `app/src/main/assets/ui/` are separate from `gs001` hero progression. The supplied images are bundled unchanged:
 
@@ -77,7 +77,7 @@ The shared launcher assets in `app/src/main/assets/ui/` are separate from `gs001
 - `drawer.webp`: shared digital background for App Drawer, Settings and Workout selector. The two obsolete static backgrounds are not bundled.
 - `rotary-ring.webp`: supplied transparent white ring, downsampled at decode time.
 - `rotary-logo.webp`: fixed gold logo replacing the previous black hidden slot.
-- `bigmacca.ttf`: original supplied BIGMACCA font, used for the clock, hero name, menu labels, headings and buttons; Android sans-serif fallback handles unsupported punctuation/international text. Small statistics and diagnostics remain system-font text.
+- `airstrike.ttf`: supplied Airstrike Regular version 1.1 (2025), used for the clock, hero name, menu labels, headings and buttons. It includes common punctuation such as colon and percent; Android sans-serif fallback handles other unsupported glyphs. Small statistics and diagnostics remain system-font text. See the author's noncommercial terms in the bundled font credits; commercial use requires separate consent.
 
 Font attribution and license metadata are included in `ui/FONT-CREDITS.txt` and About. The ring/logo remain non-interactive where appropriate; no screenshot suppression has been added. The design targets the physically validated GS37 rounded-square firmware. Round-screen testing is not a priority. The new skin still needs physical testing.
 
@@ -119,7 +119,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 The Unity UPM root and the native application have independent versions and build pipelines. Keep firmware findings consistent across implementations; do not copy physiological values from private diagnostic reports into the source tree.
 
-| Capability | Unity (root) | Native 0.1.10 |
+| Capability | Unity (root) | Native 0.1.11 |
 | --- | --- | --- |
 | Sensor IDs and scan | `Runtime/GS37SensorInfo.cs`, `GS37SensorManager.cs` | `GS37SensorCatalog.java` (metadata) |
 | HEART_RATE 65599, SPO2 65596, VP 65598 | `GS37Health.cs` | Constants/reference only; decoding and runtime sampling not ported yet |
@@ -147,3 +147,5 @@ See [root README](../README.md) for detailed sensor semantics and Unity APIs. Bu
 - 0.1.9: User-supplied GS37 Home/Drawer/Settings skin, BIGMACCA font, textured rotary ring and fixed gold logo; removed on-screen Apps button. Pack ID, encrypted save, hero progression and activity algorithms unchanged.
 
 - 0.1.10: Shared Drawer/Settings/Workout digital background, 26% smaller selected-name text, supplied Home ring rotating at 6°/s with visibility-aware rendering. Removed obsolete static backgrounds.
+
+- 0.1.11: Replaced BIGMACCA with Airstrike Regular; preserved existing layout, ring speed, navigation, hero pack and save. Old font removed from active APK assets.

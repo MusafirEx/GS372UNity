@@ -1,13 +1,13 @@
-BIGMACCA — Regular, version 1.0
-Copyright BIGMACCA 2010
-Created by BIGMACCA using FontStruct.
-Font source as recorded in the font metadata:
-https://fontstruct.com/fontstructions/show/420423
+Airstrike Regular — version 1.1 (2025)
+Copyright 2025 Iconian Fonts (www.iconian.com)
+Designer: Daniel Zadorozny
 
-Font metadata identifies the license as Creative Commons Attribution
-Share Alike (CC BY-SA 3.0):
-https://creativecommons.org/licenses/by-sa/3.0/
-https://creativecommons.org/licenses/by-sa/3.0/legalcode
+The supplied airstrike.ttf is included unmodified for this noncommercial
+GS37 launcher trial. The font author's site states that the fonts are free
+for noncommercial use. Commercial use requires the author's separate consent;
+see the current terms at:
+https://iconian.com/
+https://iconian.com/commercial.html
 
-The supplied bigmacca.ttf is included unmodified. This notice describes the
-font asset; it does not assert a license for other assets or code.
+Contact the author: iconian@aol.com
+This notice applies to the font asset only. The font is not sold separately.

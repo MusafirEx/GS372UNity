@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       publish_trial:
-        description: Publish gs001 v0.1.10 trial to GitHub Releases
+        description: Publish gs001 v0.1.11 trial to GitHub Releases
         type: boolean
         default: false
   push:
@@ -109,10 +109,10 @@ jobs:
           set -euo pipefail
           mapfile -t apks < <(find apk -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          cp "${apks[0]}" GS37-gs001-v0.1.10.apk
+          cp "${apks[0]}" GS37-gs001-v0.1.11.apk
           python3 - <<'PY'
           import hashlib, zipfile
-          with zipfile.ZipFile('GS37-gs001-v0.1.10.apk') as apk:
+          with zipfile.ZipFile('GS37-gs001-v0.1.11.apk') as apk:
               names = apk.namelist()
               assert not any('Texture2D/' in name or 'dim086/' in name for name in names)
               assert 'gs001' in apk.read('assets/pack-info.txt').decode('utf-8')
@@ -125,15 +125,16 @@ jobs:
                   'assets/ui/drawer.webp': '7b0d1bc3f589bbfb532f1e749156099cd4473ca1f6b73c02224dcb1be1d459f4',
                   'assets/ui/rotary-ring.webp': '2e45f605777483e9a70cca9f92419e9e567c7aa9094a4bccb60e53d1a5091787',
                   'assets/ui/rotary-logo.webp': '089931f45f2e18cdd8e79ac4d774c95d84a8fae3891f645a9401c27c7349b4df',
-                  'assets/ui/bigmacca.ttf': 'ca7759b05eedcea29d068fb54c779972d07de1fd1a5340a136029814af2d6458',
+                  'assets/ui/airstrike.ttf': 'd7a21ba2bd86ccacf4b5d06e9074f6d6090191b8204f94d2ab05f38f34f61dbc',
               }
               for path, sha in expected.items():
                   assert hashlib.sha256(apk.read(path)).hexdigest() == sha, path
               assert 'assets/ui/home.webp' not in names and 'assets/ui/settings.webp' not in names
-              assert 'CC BY-SA 3.0' in apk.read('assets/ui/FONT-CREDITS.txt').decode('utf-8')
+              assert 'assets/ui/bigmacca.ttf' not in names
+              assert 'Airstrike Regular' in apk.read('assets/ui/FONT-CREDITS.txt').decode('utf-8')
               print('One original pack; all twelve sprite frames and five exact UI assets verified.')
           PY
-          gh release create native-v0.1.10-gs001-trial GS37-gs001-v0.1.10.apk \
+          gh release create native-v0.1.11-gs001-trial GS37-gs001-v0.1.11.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "GS37 GS001 trial v0.1.10" \
-            --notes "GS37 GS001: share digital background between Apps, Settings and Workout; smaller selected-name text in rotary menus; replace Home background with supplied rotating ring centered behind hero at 6 degrees/sec (one turn per minute). Animation runs only while Home is visible and focused. Pack, save, sprite frames, activity algorithms and navigation unchanged. Device testing pending. Debug signing may differ; do not uninstall to preserve existing data."
+            --title "GS37 GS001 trial v0.1.11" \
+            --notes "GS37 GS001 noncommercial trial: replace BIGMACCA with supplied Airstrike Regular 1.1 (2025) for clock, hero name, rotary labels, headings and buttons. System font remains for statistics and diagnostics. UI backgrounds, ring rotating at 6 degrees/sec, navigation, sprites, activity algorithms and save unchanged. Device visual testing pending. Debug signing may differ; do not uninstall to preserve existing data."

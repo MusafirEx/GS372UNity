@@ -21,9 +21,9 @@ final class GS37UiTheme {
     GS37UiTheme(Context context) {
         Typeface font;
         try {
-            // BIGMACCA contains letters, digits, period and comma only. Android's
-            // sans-serif fallback supplies punctuation and international app labels.
-            font = new Typeface.Builder(context.getAssets(), "ui/bigmacca.ttf")
+            // Airstrike covers common clock punctuation, letters and digits.
+            // Android sans-serif supplies other glyphs and international labels.
+            font = new Typeface.Builder(context.getAssets(), "ui/airstrike.ttf")
                     .setFallback("sans-serif").build();
             if (font == null) font = Typeface.DEFAULT_BOLD;
         } catch (RuntimeException ex) {

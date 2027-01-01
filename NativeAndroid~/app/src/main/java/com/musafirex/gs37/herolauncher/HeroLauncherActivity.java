@@ -442,7 +442,7 @@ public final class HeroLauncherActivity extends Activity {
         body.addView(text("GS37 Hero Launcher " + BuildConfig.VERSION_NAME + "\nPack: " + BuildConfig.PACK_ID,
                 16, INK, true));
         body.addView(text(homeStatus(), 14, ACCENT, false));
-        body.addView(text("BIGMACCA font © BIGMACCA 2010 • CC BY-SA 3.0. See bundled ui/FONT-CREDITS.txt.", 13, MUTED, false));
+        body.addView(text("Airstrike font © Iconian Fonts 2025, Daniel Zadorozny. Noncommercial use; see ui/FONT-CREDITS.txt.", 13, MUTED, false));
         body.addView(text("Short Back on Home opens Apps. Swipe left on Home for Settings; swipe right on Settings to return. Crown rotation changes the selected item. Long Back remains a system screenshot shortcut.", 14, MUTED, false));
     }
 
