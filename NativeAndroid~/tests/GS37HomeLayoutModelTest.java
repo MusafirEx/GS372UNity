@@ -34,7 +34,9 @@ public final class GS37HomeLayoutModelTest {
                 check(a[0]>=b[2] || a[2]<=b[0] || a[1]>=b[3] || a[3]<=b[1], "No overlap "+i+"/"+j);
             }
         }
-        near(GS37HomeLayoutModel.energyFill(118,250), .472f, "Photo example");
+        near(GS37HomeLayoutModel.energyFill(118,250), .472f, "Photo example (legacy)");
+        near(GS37HomeLayoutModel.energyFill(118,2000), .059f, "Rebalanced P3 Energy");
+        near(GS37HomeLayoutModel.energyFill(1750,3500), .5f, "Rebalanced P4 Energy");
         near(GS37HomeLayoutModel.energyFill(0,250), 0, "Empty");
         near(GS37HomeLayoutModel.energyFill(-1,250), 0, "Invalid negative");
         near(GS37HomeLayoutModel.energyFill(250,250), 1, "Milestone reached");

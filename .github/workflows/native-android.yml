@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       publish_trial:
-        description: Publish gs001 v0.1.15 trial to GitHub Releases
+        description: Publish gs001 v0.1.16 trial to GitHub Releases
         type: boolean
         default: false
   push:
@@ -119,10 +119,10 @@ jobs:
           set -euo pipefail
           mapfile -t apks < <(find apk -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          cp "${apks[0]}" GS37-gs001-v0.1.15.apk
+          cp "${apks[0]}" GS37-gs001-v0.1.16.apk
           python3 - <<'PY'
           import hashlib, zipfile
-          with zipfile.ZipFile('GS37-gs001-v0.1.15.apk') as apk:
+          with zipfile.ZipFile('GS37-gs001-v0.1.16.apk') as apk:
               names = apk.namelist()
               assert not any('Texture2D/' in name or 'dim086/' in name for name in names)
               assert 'gs001' in apk.read('assets/pack-info.txt').decode('utf-8')
@@ -169,7 +169,7 @@ jobs:
               assert 'Airstrike Regular' in apk.read('assets/ui/FONT-CREDITS.txt').decode('utf-8')
               print('One gs001 pack; six atlases, five portraits, evolution audio and sixteen exact UI assets verified.')
           PY
-          gh release create native-v0.1.15-gs001-trial GS37-gs001-v0.1.15.apk \
+          gh release create native-v0.1.16-gs001-trial GS37-gs001-v0.1.16.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "GS37 GS001 trial v0.1.15" \
-            --notes "GS37 GS001: replacement supplied six-phase Pteromon sprite pack, phase-local Energy reset (30/100/250/500/5000), migration preserves old phase, one-shot RECOVERY.ogg, deferred fullscreen evolution portrait pan. Offline QR Show/Read and RFCOMM link/Ready diagnostic prototype; combat rules pending. GPS and daily activity unchanged. Actual watch display/audio/camera/Bluetooth testing pending. Do not downgrade or uninstall after new save format is written; debug signing may differ."
+            --title "GS37 GS001 trial v0.1.16" \
+            --notes "GS001 Energy rebalance: P1 500, P2 1000, P3 2000, P4 3500, P5 5000 (12000 total at exact targets). Every evolution resets Energy to zero. Existing phase, absolute Energy and pending portraits retained; no save format or DIM ID change. All sprite, portrait, audio, workout and QR/Bluetooth features unchanged. Debug trial signing may differ from prior APK; do not uninstall to bypass a signature mismatch."

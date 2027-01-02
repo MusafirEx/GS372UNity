@@ -3,7 +3,7 @@ package com.musafirex.gs37.herolauncher;
 /** Energy is local to the current phase. Evolution consumes the phase requirement. */
 final class GS37HeroProgress {
     private static final String[] NAMES = {"Yolkmon","Fluffymon","Pteromon","Galemon","GrandGalemon","Zephagamon"};
-    private static final long[] TARGET = {30,100,250,500,5000,-1};
+    private static final long[] TARGET = {500,1000,2000,3500,5000,-1};
     private static final long[] OLD = {0,30,100,250,500,1000};
     private int phase, pendingMask;
     private long energy;
