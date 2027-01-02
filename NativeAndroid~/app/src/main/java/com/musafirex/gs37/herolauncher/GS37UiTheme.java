@@ -20,6 +20,7 @@ final class GS37UiTheme {
     final Bitmap[] homeRings;
     private final Bitmap[] homeBackgrounds;
     private final Bitmap drawer;
+    private final Bitmap[] activityBackgrounds = new Bitmap[GS37ActivityEngine.Mode.values().length];
 
     GS37UiTheme(Context context) {
         Typeface font;
@@ -44,6 +45,8 @@ final class GS37UiTheme {
             bitmap(context, "home/background-3.webp", 1)
         };
         drawer = bitmap(context, "drawer.webp", 1);
+        for (GS37ActivityEngine.Mode mode : GS37ActivityEngine.Mode.values())
+            activityBackgrounds[mode.ordinal()] = bitmap(context, "activity/" + GS37ActivitySkin.asset(mode), 1);
         ring = bitmap(context, "rotary-ring.webp", 2); // 1024 -> 512 px on the watch
         logo = bitmap(context, "rotary-logo.webp", 1);
     }
@@ -60,6 +63,11 @@ final class GS37UiTheme {
     }
 
     Drawable drawerBackground(Context context) { return background(context, drawer); }
+
+    Drawable activityBackground(GS37ActivityEngine.Mode mode) {
+        Bitmap image=activityBackgrounds[mode.ordinal()];
+        return image==null?new ColorDrawable(BASE_COLOR):new GS37CoverDrawable(image);
+    }
 
     Bitmap homeBackground(int index) {
         return homeBackgrounds[GS37HomeRingMotion.backgroundIndex(index)];

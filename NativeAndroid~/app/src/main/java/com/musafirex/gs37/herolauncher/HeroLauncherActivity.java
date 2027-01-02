@@ -36,6 +36,10 @@ import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.text.Collator;
+import java.text.DateFormat;
+import java.util.Date;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.io.FileInputStream;
 import java.io.OutputStream;
 import java.util.ArrayDeque;
@@ -51,7 +55,7 @@ public final class HeroLauncherActivity extends Activity {
     private static final int INK = 0xFFE8F5F4;
     private static final int MUTED = 0xFF9FBBC5;
     private static final int ACCENT = 0xFF55C9CF;
-    private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT, ACTIVITY, WORKOUTS, HERO, DISPLAY, ABOUT, BACKGROUNDS }
+    private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT, ACTIVITY, WORKOUTS, HERO, DISPLAY, ABOUT, BACKGROUNDS, GPS, HISTORY }
     private Page page = Page.HOME;
     private HeroView heroView;
     private WatchHomeLayout homeLayout;
@@ -62,6 +66,11 @@ public final class HeroLauncherActivity extends Activity {
     private TextView batteryLabel, inputText;
     private static final int STEP_PERMISSION_REQUEST = 371;
     private GS37StepCounter stepCounter;
+    private GS37GpsReader diagnosticGps;
+    private static final int GPS_PERMISSION_REQUEST = 373;
+    private boolean locationPermissionAsked;
+    private TextView runningMetrics, gpsDetails;
+    private Button gpsTestButton;
     private boolean notificationPermissionAsked, activityPermissionAsked, permissionPending;
     private static final int EXPORT_CSV_REQUEST = 372;
     private GS37ActivityEngine.Mode selectedMode = GS37ActivityEngine.Mode.WALKING;
@@ -89,7 +98,7 @@ public final class HeroLauncherActivity extends Activity {
     };
     private final Runnable stepRefresh = new Runnable() {
         @Override public void run() {
-            if (!resumed || (page != Page.HOME && page != Page.ACTIVITY)) return;
+            if (!resumed || (page != Page.HOME && page != Page.ACTIVITY && page != Page.GPS)) return;
             updateStepViews();
             handler.postDelayed(this, 500);
         }
@@ -102,6 +111,7 @@ public final class HeroLauncherActivity extends Activity {
         uiTheme = new GS37UiTheme(this);
         heroView = new HeroView(this);
         stepCounter = GS37StepCounter.shared(this);
+        diagnosticGps = new GS37GpsReader(this);
         showHome();
     }
 
@@ -125,6 +135,7 @@ public final class HeroLauncherActivity extends Activity {
 
     @Override protected void onPause() {
         resumed = false;
+        diagnosticGps.stop(); // standalone test only; Running remains service-owned
         heroView.setRunning(false);
         if (homeLayout != null) homeLayout.setRingRunning(false);
         handler.removeCallbacks(batteryRefresh);
@@ -135,6 +146,7 @@ public final class HeroLauncherActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        diagnosticGps.stop();
         heroView.setRunning(false);
         if (homeLayout != null) homeLayout.setRingRunning(false);
         // Activity teardown must not terminate an ongoing service session.
@@ -148,6 +160,7 @@ public final class HeroLauncherActivity extends Activity {
 
     private LinearLayout root(Page next) {
         Page pageBeforeRoot = page;
+        if (pageBeforeRoot == Page.GPS && next != Page.GPS) diagnosticGps.stop();
         page = next;
         heroView.setRunning(false);
         if (homeLayout != null) homeLayout.setRingRunning(false);
@@ -163,6 +176,8 @@ public final class HeroLauncherActivity extends Activity {
         rotaryRemainder = 0;
         heroName = heroStatus = homeSteps = activitySteps = activityDetails = dailyStepsLabel = workoutHint = null;
         homeEnergyBar = null;
+        runningMetrics = gpsDetails = null;
+        gpsTestButton = null;
         stepButton = exportButton = lessButton = moreButton = null;
         modeButton = null;
         recordCheck = null;
@@ -171,6 +186,10 @@ public final class HeroLauncherActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         if (next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS || next == Page.BACKGROUNDS)
             root.setBackground(uiTheme.drawerBackground(this));
+        else if (next == Page.ACTIVITY) root.setBackground(uiTheme.activityBackground(selectedMode));
+        else if (next == Page.HISTORY || next == Page.GPS)
+            root.setBackground(uiTheme.activityBackground(GS37ActivityEngine.Mode.WALKING));
+        else if (next == Page.HOME) root.setBackgroundColor(0xFF000000);
         else root.setBackgroundColor(BG);
         if (next == Page.HOME || next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS || next == Page.BACKGROUNDS) {
             root.setPadding(0, 0, 0, 0);
@@ -244,6 +263,15 @@ public final class HeroLauncherActivity extends Activity {
         label.setPadding(dp(8), 0, 0, 0);
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(row, new LinearLayout.LayoutParams(-1, dp(45)));
+    }
+
+    /** These activity-related screens use the physical Back key only. */
+    private void titleOnly(LinearLayout root, String title) {
+        TextView label=text(title,20,INK,true);
+        label.setTypeface(uiTheme.displayFont);
+        label.setMaxLines(1);
+        label.setAutoSizeTextTypeUniformWithConfiguration(10,20,1,TypedValue.COMPLEX_UNIT_SP);
+        root.addView(label,new LinearLayout.LayoutParams(-1,dp(30)));
     }
 
     private LinearLayout scrollContent(LinearLayout root) {
@@ -504,14 +532,14 @@ public final class HeroLauncherActivity extends Activity {
     }
 
     private void showActivity() {
+        GS37ActivityEngine engine = stepCounter.getEngine();
+        if (engine.isTraining()) selectedMode = engine.mode();
         LinearLayout root = root(Page.ACTIVITY);
-        titleRow(root, "Activity", this::showSettings);
+        titleOnly(root, "Activity");
         LinearLayout body = scrollContent(root);
         dailyStepsLabel = text("", 21, ACCENT, true);
         body.addView(dailyStepsLabel);
         body.addView(text("Workout", 16, INK, true));
-        GS37ActivityEngine engine = stepCounter.getEngine();
-        if (engine.isTraining()) selectedMode = engine.mode();
         modeButton = button("Workout: " + selectedMode.label, this::showWorkoutModes);
         body.addView(modeButton, new LinearLayout.LayoutParams(-1, dp(46)));
         workoutHint = text("", 13, MUTED, false);
@@ -519,12 +547,6 @@ public final class HeroLauncherActivity extends Activity {
         activitySteps = text("", 29, ACCENT, true);
         activitySteps.setGravity(Gravity.CENTER);
         body.addView(activitySteps);
-        recordCheck = new CheckBox(this);
-        recordCheck.setText("Record sensor CSV");
-        recordCheck.setTextColor(INK);
-        recordCheck.setChecked(recordRequested);
-        recordCheck.setOnCheckedChangeListener((v, checked) -> recordRequested = checked);
-        body.addView(recordCheck);
         stepButton = button("Start", () -> {
             if (engine.isTraining()) {
                 stepCounter.stopWorkout();
@@ -532,11 +554,26 @@ public final class HeroLauncherActivity extends Activity {
             } else if (!stepCounter.isCounting()) {
                 ensureDailyTracking(true);
             } else if (resumed) {
-                if (stepCounter.startWorkout(selectedMode, recordRequested)) GS37StepService.refreshNotification();
+                if (selectedMode == GS37ActivityEngine.Mode.RUNNING && !hasPreciseLocation() && !locationPermissionAsked) {
+                    requestGpsPermission();
+                } else {
+                    if (stepCounter.startWorkout(selectedMode, recordRequested)) GS37StepService.refreshNotification();
+                }
             }
             restartStepRefresh();
         });
         body.addView(stepButton, new LinearLayout.LayoutParams(-1, dp(44)));
+        if (selectedMode == GS37ActivityEngine.Mode.RUNNING) {
+            runningMetrics=text("",15,INK,true);
+            body.addView(runningMetrics);
+        }
+        fullButton(body, "Workout history", this::showWorkoutHistory);
+        recordCheck = new CheckBox(this);
+        recordCheck.setText("Record sensor CSV");
+        recordCheck.setTextColor(INK);
+        recordCheck.setChecked(recordRequested);
+        recordCheck.setOnCheckedChangeListener((v, checked) -> recordRequested = checked);
+        body.addView(recordCheck);
         LinearLayout sensitivity = new LinearLayout(this);
         lessButton = button("Less sensitive", () -> changeThreshold(0.1));
         moreButton = button("More sensitive", () -> changeThreshold(-0.1));
@@ -552,6 +589,99 @@ public final class HeroLauncherActivity extends Activity {
                 "Rep estimates are experimental. Keep still for one second before the first rep. " +
                 "CSV recording is optional, limited to 15,000 samples, and stays on device until exported.",
                 13, MUTED, false));
+        restartStepRefresh();
+    }
+
+    private boolean hasPreciseLocation() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestGpsPermission() {
+        locationPermissionAsked=true;
+        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION},GPS_PERMISSION_REQUEST);
+    }
+
+    private static String distanceText(double meters) {
+        return Double.isFinite(meters)?String.format(Locale.ROOT,"%.2f km",meters/1000):"N/A";
+    }
+    private static String speedText(double mps) {
+        return Double.isFinite(mps)?String.format(Locale.ROOT,"%.1f km/h",mps*3.6):"N/A";
+    }
+    private static String paceText(double seconds) {
+        if(!Double.isFinite(seconds) || seconds<=0 || seconds>3600000)return "N/A";
+        long n=Math.round(seconds);
+        return String.format(Locale.ROOT,"%d:%02d /km",n/60,n%60);
+    }
+    private static String durationText(long seconds) {
+        return String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60);
+    }
+
+    private String runningSummary(boolean same) {
+        if(!same)return "GPS: Ready when started\nDistance: N/A\nCurrent pace: N/A\nAverage pace: N/A\nCurrent speed: N/A\nCadence: N/A";
+        GS37GpsReader gps=stepCounter.getGps();
+        double distance=gps.metrics.distanceMeters(), speed=gps.speed();
+        long seconds=stepCounter.getWorkoutSeconds();
+        return "GPS: "+gps.status()+"\nDistance: "+distanceText(distance)
+                +"\nCurrent pace: "+paceText(GS37GpsMetrics.paceFromSpeed(speed))
+                +"\nAverage pace: "+paceText(GS37GpsMetrics.paceSecondsPerKm(distance,seconds))
+                +"\nCurrent speed: "+speedText(speed)
+                +"\nCadence: "+(seconds>0?Math.round(stepCounter.getEngine().count()*60.0/seconds)+" SPM (avg)":"N/A");
+    }
+
+    private void showWorkoutHistory() {
+        LinearLayout root=root(Page.HISTORY);
+        titleOnly(root,"Workout history");
+        LinearLayout body=scrollContent(root);
+        GS37WorkoutHistory history=stepCounter.getHistory();
+        JSONArray records=history.read();
+        body.addView(text(history.status()+" • "+records.length()+" sessions",13,MUTED,false));
+        if(records.length()==0)body.addView(text("No saved workouts yet.",15,INK,false));
+        for(int i=0;i<records.length();i++){
+            JSONObject record=records.optJSONObject(i);
+            if(record==null)continue;
+            GS37ActivityEngine.Mode mode;
+            try{mode=GS37ActivityEngine.Mode.valueOf(record.optString("mode"));}catch(IllegalArgumentException ex){continue;}
+            long seconds=record.optLong("seconds",0);
+            String date=DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(new Date(record.optLong("started",0)));
+            body.addView(text(mode.label+(record.optBoolean("interrupted")?" (interrupted)":"")+" • "+date,14,ACCENT,true));
+            String summary=durationText(seconds)+"  |  "+record.optInt("count",0)+" "+mode.unit;
+            if(mode==GS37ActivityEngine.Mode.RUNNING){
+                double meters=record.optDouble("distance_m",Double.NaN);
+                summary+="\nDistance: "+distanceText(meters)+"  |  "+paceText(GS37GpsMetrics.paceSecondsPerKm(meters,seconds))
+                        +"\nAvg speed: "+speedText(seconds>0?meters/seconds:Double.NaN);
+            }
+            TextView item=text(summary,13,INK,false);
+            item.setPadding(0,0,0,dp(10));
+            body.addView(item);
+        }
+    }
+
+    private boolean runningWorkout() {
+        GS37ActivityEngine e=stepCounter.getEngine();
+        return e.isTraining() && e.mode()==GS37ActivityEngine.Mode.RUNNING;
+    }
+
+    private void showGpsDiagnostic() {
+        LinearLayout root=root(Page.GPS);
+        titleOnly(root,"GPS diagnostic");
+        LinearLayout body=scrollContent(root);
+        gpsTestButton=button("Start GPS test",()->{
+            if(runningWorkout())return;
+            if(diagnosticGps.running())diagnosticGps.stop();
+            else if(!hasPreciseLocation())requestGpsPermission();
+            else if(resumed)diagnosticGps.start();
+            restartStepRefresh();
+        });
+        body.addView(gpsTestButton,new LinearLayout.LayoutParams(-1,dp(44)));
+        fullButton(body,"Location settings",()->{
+            try{startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));}
+            catch(ActivityNotFoundException e){Toast.makeText(this,"Location settings unavailable",Toast.LENGTH_SHORT).show();}
+        });
+        gpsDetails=text("",14,INK,false);
+        body.addView(gpsDetails);
+        fullButton(body,"Copy GPS report",()->copy((runningWorkout()?stepCounter.getGps():diagnosticGps).diagnostic()));
+        body.addView(text("Test outside. Leaving this page or switching off the display stops the diagnostic only. A manually started Running workout keeps GPS active until Stop.",12,MUTED,false));
         restartStepRefresh();
     }
 
@@ -580,6 +710,12 @@ public final class HeroLauncherActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == GPS_PERMISSION_REQUEST) {
+            Toast.makeText(this, hasPreciseLocation() ? "GPS permission granted. Tap Start again."
+                    : "Precise GPS not granted. Running can count steps without pace.", Toast.LENGTH_LONG).show();
+            restartStepRefresh();
+            return;
+        }
         if (requestCode != STEP_PERMISSION_REQUEST) return;
         permissionPending = false;
         if (Build.VERSION.SDK_INT >= 34 &&
@@ -660,6 +796,13 @@ public final class HeroLauncherActivity extends Activity {
             activitySteps.setText((same ? e.count() : 0) + " " + displayed.unit +
                     (workout ? "  |  " + stepCounter.getWorkoutSeconds() + "s" : same ? " (last)" : ""));
         }
+        if (runningMetrics != null) runningMetrics.setText(runningSummary(e.mode()==GS37ActivityEngine.Mode.RUNNING));
+        if (gpsDetails != null) {
+            boolean workoutGps=runningWorkout();
+            gpsDetails.setText((workoutGps?stepCounter.getGps():diagnosticGps).diagnostic());
+            gpsTestButton.setEnabled(!workoutGps);
+            gpsTestButton.setText(workoutGps?"Running GPS active":diagnosticGps.running()?"Stop GPS test":"Start GPS test");
+        }
         if (modeButton != null) {
             modeButton.setEnabled(!workout);
             modeButton.setText("Workout: " + displayed.label);
@@ -679,7 +822,7 @@ public final class HeroLauncherActivity extends Activity {
     private void restartStepRefresh() {
         handler.removeCallbacks(stepRefresh);
         updateStepViews();
-        if (resumed && (page == Page.HOME || page == Page.ACTIVITY)) handler.postDelayed(stepRefresh, 500);
+        if (resumed && (page == Page.HOME || page == Page.ACTIVITY || page == Page.GPS)) handler.postDelayed(stepRefresh, 500);
     }
 
     private void showHardware() {
@@ -687,6 +830,7 @@ public final class HeroLauncherActivity extends Activity {
         titleRow(root, "Hardware");
         LinearLayout body = scrollContent(root);
         String description = GS37SensorCatalog.describe(this);
+        fullButton(body, "GPS diagnostic", this::showGpsDiagnostic);
         fullButton(body, "Copy sensor list", () -> copy(description));
         body.addView(text(description, 16, INK, false));
     }
@@ -798,7 +942,9 @@ public final class HeroLauncherActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (page == Page.INPUT) record("Android Back navigation callback");
-        if (page == Page.WORKOUTS) {
+        if (page == Page.GPS) {
+            showHardware();
+        } else if (page == Page.WORKOUTS || page == Page.HISTORY) {
             showActivity();
         } else if (page == Page.INPUT || page == Page.HARDWARE || page == Page.ACTIVITY ||
                 page == Page.HERO || page == Page.DISPLAY || page == Page.ABOUT || page == Page.BACKGROUNDS) {

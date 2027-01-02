@@ -42,6 +42,27 @@ public final class GS37StepService extends Service {
         } catch (RuntimeException ignored) {}
     }
 
+    private int dailyType() {
+        return Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH : 0;
+    }
+
+    // Called only from the manually started visible Running page; never at boot.
+    static boolean enableWorkoutGps() {
+        if (active == null || !active.foreground) return false;
+        try {
+            if (Build.VERSION.SDK_INT >= 29)
+                active.startForeground(NOTIFICATION_ID, active.makeNotification(),
+                        active.dailyType() | ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+            return true;
+        } catch (RuntimeException ignored) { return false; }
+    }
+
+    static void disableWorkoutGps() {
+        if (active == null || !active.foreground || Build.VERSION.SDK_INT < 29) return;
+        try { active.startForeground(NOTIFICATION_ID, active.makeNotification(), active.dailyType()); }
+        catch (RuntimeException ignored) { /* subscription was already removed */ }
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         counter = GS37StepCounter.shared(this);
@@ -69,8 +90,8 @@ public final class GS37StepService extends Service {
                     "Step tracking", NotificationManager.IMPORTANCE_LOW);
             channel.setDescription("Automatic daily steps and manually started workouts.");
             notifications.createNotificationChannel(channel);
-            if (Build.VERSION.SDK_INT >= 34)
-                startForeground(NOTIFICATION_ID, makeNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH);
+            if (Build.VERSION.SDK_INT >= 29)
+                startForeground(NOTIFICATION_ID, makeNotification(), dailyType());
             else startForeground(NOTIFICATION_ID, makeNotification());
             foreground = true;
             PowerManager power = getSystemService(PowerManager.class);

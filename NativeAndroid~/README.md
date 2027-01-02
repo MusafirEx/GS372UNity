@@ -1,4 +1,4 @@
-# GS37 HeroLauncher — Native Android 0.1.13
+# GS37 HeroLauncher — Native Android 0.1.14
 
 This is the native Android companion to the Unity package in this repository. It is a separate Java/Gradle application; it does not require Unity, Android Studio, AndroidX, or any game engine. Its source folder ends in `~` to keep native implementation files outside Unity's package asset import.
 
@@ -49,7 +49,7 @@ Steps during Walking/Running are added to the daily total exactly once. During t
 
 The native foreground service owns one accelerometer listener, requesting 25 Hz (40,000 microseconds), and a partial CPU wake lock even when the display is off. UI polling stops on Activity pause, not sensor collection. Daily tracking is sticky and starts on boot after initialization, but the operating system or OEM firmware can still interrupt or kill the service. The always-on software counter can noticeably increase battery drain, particularly on GS37. This is not a low-power hardware pedometer.
 
-Daily values and step sensitivity are saved in local SharedPreferences at most about every five seconds and on orderly service shutdown. Abrupt process death can lose the latest unsaved steps; an interrupted workout is not resumed and completed workout summaries are process-local. On Android 14+, Activity Recognition permission is required for the health foreground service; notifications are optional on Android 13+. The tested GS37 Android 8.1 needs no runtime permission for raw acceleration.
+Daily values and step sensitivity are saved in local SharedPreferences at most about every five seconds and on orderly service shutdown. Abrupt process death can lose the latest unsaved steps; an interrupted workout is not resumed and completed workout summaries are retained locally in a bounded history (latest 100 sessions). On Android 14+, Activity Recognition permission is required for the health foreground service; notifications are optional on Android 13+. The tested GS37 Android 8.1 needs no runtime permission for raw acceleration.
 
 ### Calibration and CSV
 
@@ -120,7 +120,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 The Unity UPM root and the native application have independent versions and build pipelines. Keep firmware findings consistent across implementations; do not copy physiological values from private diagnostic reports into the source tree.
 
-| Capability | Unity (root) | Native 0.1.13 |
+| Capability | Unity (root) | Native 0.1.14 |
 | --- | --- | --- |
 | Sensor IDs and scan | `Runtime/GS37SensorInfo.cs`, `GS37SensorManager.cs` | `GS37SensorCatalog.java` (metadata) |
 | HEART_RATE 65599, SPO2 65596, VP 65598 | `GS37Health.cs` | Constants/reference only; decoding and runtime sampling not ported yet |
@@ -154,3 +154,13 @@ See [root README](../README.md) for detailed sensor semantics and Unity APIs. Bu
 - 0.1.12: Three independently rotating Home ring layers (+6, -8, +4°/s); static fit-center Red/Gold/Blue selectable backgrounds with saved UI preference. No changes to the drawer's ring, pack or save.
 
 - 0.1.13: Home ring and hero zone share the static background's geometric center. Clock moves to upper left, battery/date to upper right, hero name to lower left, steps to lower right. Centered pack/phase and horizontal energy fill bar (current energy / next milestone; full at final phase). Progression, save and navigation unchanged. Physical GS37 display verification pending.
+
+## Activity skin, GPS and workout history (0.1.14)
+
+Activity uses six supplied cover/crop backgrounds with preserved aspect ratio: Walking (black), Running (blue), Punching (red), Sit-up (gold), Squat (green), Push-up (purple). Activity, Workout history and GPS diagnostic use physical Back, with no on-screen Back button. The workout mode rotary selector and Settings background remain unchanged; behind the Home fit-centered static background, exposed margins now use solid black.
+
+- Hardware > GPS diagnostic: manually Start/Stop the GPS test; shows GPS provider availability, accuracy, satellite count (if firmware supplies it), raw/filtered speed, fix age, accepted samples and GPS distance. Leaving or pausing the standalone diagnostic stops its GPS subscription.
+- Running: requests precise location only on explicit Start or diagnostic Start; tap Start again after granting. On permission refusal, a subsequent Start can still count steps. GPS uses Android GPS_PROVIDER at a requested 1 s interval, rejecting invalid/stale fixes, fixes worse than 15 m and implausible jumps. GPS speed is averaged over recent 10 s; position-based speed is used only when valid GPS displacement is available. No step-length distance fallback. Distance excludes gaps greater than 20 s. Current speed and pace are N/A when unavailable; average pace uses total manually timed session duration (includes pauses and time waiting for first fix), so incomplete GPS produces incomplete distance. Test real accuracy, update rate and battery on GS37 before relying on results.
+- Running GPS is owned by the existing foreground tracking service; Android 10+ promotes location service type only on visible manual Start. Location subscription stops on workout Stop, notification Stop or service shutdown. Daily steps still run without requesting GPS at boot. No background-location permission or INTERNET permission is introduced.
+- Workout history: private newest-first history of up to 100 manually stopped/orderedly interrupted sessions across all modes. Saves date, duration, count, interruption marker and GPS distance if available; running shows derived average pace and speed. No coordinates stored. Abrupt process death may lose unfinished workouts. No migration of earlier workout records (previously process-local). Pack and encrypted evolution save remain independent.
+- Future phone companion: optional first-party app for user-authorized pairing and workout summary synchronization. Not included in this release; no MiwiTracker cloud or third-party API integration.

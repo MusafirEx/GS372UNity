@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       publish_trial:
-        description: Publish gs001 v0.1.13 trial to GitHub Releases
+        description: Publish gs001 v0.1.14 trial to GitHub Releases
         type: boolean
         default: false
   push:
@@ -35,7 +35,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Test native step, activity, hero progression, rotary navigation and Home layer geometry/speeds (JVM)
+      - name: Test native step, activity, hero progression, rotary navigation and Home geometry, activity skin and GPS metrics (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/gs37-step-test"
           javac --release 8 -d "$RUNNER_TEMP/gs37-step-test" \
@@ -46,13 +46,17 @@ jobs:
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37RotaryModel.java \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37HomeRingMotion.java \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37HomeLayoutModel.java \
-            tests/GS37HomeLayoutModelTest.java tests/GS37HomeRingMotionTest.java tests/GS37RotaryModelTest.java tests/GS37StepEstimatorTest.java tests/GS37ActivityEngineTest.java tests/GS37HeroProgressTest.java
+            app/src/main/java/com/musafirex/gs37/herolauncher/GS37ActivitySkin.java \
+            app/src/main/java/com/musafirex/gs37/herolauncher/GS37GpsMetrics.java \
+            tests/GS37GpsMetricsTest.java tests/GS37ActivitySkinTest.java tests/GS37HomeLayoutModelTest.java tests/GS37HomeRingMotionTest.java tests/GS37RotaryModelTest.java tests/GS37StepEstimatorTest.java tests/GS37ActivityEngineTest.java tests/GS37HeroProgressTest.java
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37StepEstimatorTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37ActivityEngineTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37HeroProgressTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37RotaryModelTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37HomeRingMotionTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37HomeLayoutModelTest
+          java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37GpsMetricsTest
+          java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37ActivitySkinTest
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -111,10 +115,10 @@ jobs:
           set -euo pipefail
           mapfile -t apks < <(find apk -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          cp "${apks[0]}" GS37-gs001-v0.1.13.apk
+          cp "${apks[0]}" GS37-gs001-v0.1.14.apk
           python3 - <<'PY'
           import hashlib, zipfile
-          with zipfile.ZipFile('GS37-gs001-v0.1.13.apk') as apk:
+          with zipfile.ZipFile('GS37-gs001-v0.1.14.apk') as apk:
               names = apk.namelist()
               assert not any('Texture2D/' in name or 'dim086/' in name for name in names)
               assert 'gs001' in apk.read('assets/pack-info.txt').decode('utf-8')
@@ -133,15 +137,21 @@ jobs:
                   'assets/ui/rotary-ring.webp': '2e45f605777483e9a70cca9f92419e9e567c7aa9094a4bccb60e53d1a5091787',
                   'assets/ui/rotary-logo.webp': '089931f45f2e18cdd8e79ac4d774c95d84a8fae3891f645a9401c27c7349b4df',
                   'assets/ui/airstrike.ttf': 'd7a21ba2bd86ccacf4b5d06e9074f6d6090191b8204f94d2ab05f38f34f61dbc',
+                  'assets/ui/activity/walking.webp': 'e42d39a4545f4cc654ca688265c6e5b39dc6a399f26a4306499fb5b0637e0494',
+                  'assets/ui/activity/running.webp': '424f9b18226f1e935538316d14a0968ce175120ac56dee681d24928c0145fb4d',
+                  'assets/ui/activity/punching.webp': 'b67205711d21cf3a62e86af4864caef9ff310df3d848659bd951eb71a8f6e77c',
+                  'assets/ui/activity/sit-up.webp': '72de07f43c1ce36b840dde1e0a3cea0dcbf67b0fd04cc8758ef411a709c05324',
+                  'assets/ui/activity/squat.webp': 'b0abf3c499b3d9b3820776d78ad1972b6530524ba561e612ec78c77aaf0a0b20',
+                  'assets/ui/activity/push-up.webp': 'd7d4a20c55253cdef93f5648d1a8c591394082de901e4919d0b478c17024e199',
               }
               for path, sha in expected.items():
                   assert hashlib.sha256(apk.read(path)).hexdigest() == sha, path
               assert 'assets/ui/home.webp' not in names and 'assets/ui/settings.webp' not in names
               assert 'assets/ui/bigmacca.ttf' not in names and 'assets/ui/home-ring.webp' not in names
               assert 'Airstrike Regular' in apk.read('assets/ui/FONT-CREDITS.txt').decode('utf-8')
-              print('One original pack; all twelve sprite frames and ten exact UI assets verified.')
+              print('One original pack; all twelve sprite frames and sixteen exact UI assets verified.')
           PY
-          gh release create native-v0.1.13-gs001-trial GS37-gs001-v0.1.13.apk \
+          gh release create native-v0.1.14-gs001-trial GS37-gs001-v0.1.14.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "GS37 GS001 trial v0.1.13" \
-            --notes "GS37 GS001: Home ring and sprite zone centered on the static background; clock upper left, battery/date upper right, hero name lower left, daily steps lower right, pack and phase centered, horizontal energy fill bar with live total/next milestone. Three ring speeds, background selection, Airstrike font, drawer, navigation, original sprites, activity algorithms and gs001 save unchanged. Physical display testing pending. Debug signing may differ; do not uninstall to preserve existing data."
+            --title "GS37 GS001 trial v0.1.14" \
+            --notes "GS37 GS001: six Activity cover backgrounds, physical Back for Activity/History/GPS pages, GPS Diagnostic and manually started Running GPS distance/current and average pace/current speed, local history for up to 100 sessions. Native GPS only; no step-length fallback or cloud. Black solid layer behind the Home static background; existing Home rings, save and activity count unchanged. Phone companion planned, not included. Device GPS/display testing pending. Debug signing may differ; do not uninstall to preserve existing data."

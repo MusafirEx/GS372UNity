@@ -26,6 +26,9 @@ final class GS37StepCounter {
     private final SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final GS37ActivityEngine engine;
+    private final GS37GpsReader gps;
+    private final GS37WorkoutHistory history;
+    private long workoutStartedMillis;
     private GS37HeroSave heroSave;
     private GS37HeroProgress hero;
     private boolean heroDirty;
@@ -50,6 +53,8 @@ final class GS37StepCounter {
     private GS37StepCounter(Context context) {
         this.context = context.getApplicationContext();
         manager = (SensorManager) this.context.getSystemService(Context.SENSOR_SERVICE);
+        gps = new GS37GpsReader(this.context);
+        history = new GS37WorkoutHistory(this.context);
         prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String today = LocalDate.now().toString();
         engine = new GS37ActivityEngine(prefs.getString("date", today), prefs.getInt("steps", 0));
@@ -82,6 +87,8 @@ final class GS37StepCounter {
     String getSensorName() { return sensorName; }
     int getDailySteps() { engine.rollDay(LocalDate.now().toString()); return engine.dailySteps(); }
     GS37ActivityEngine getEngine() { return engine; }
+    GS37GpsReader getGps() { return gps; }
+    GS37WorkoutHistory getHistory() { return history; }
     GS37HeroProgress getHero() { return hero; }
     String getHeroSaveStatus() { return heroSaveStatus; }
     private void saveHero() {
@@ -139,6 +146,14 @@ final class GS37StepCounter {
         if (!isCounting() || !engine.start(mode)) return false;
         workoutStartNanos = SystemClock.elapsedRealtimeNanos();
         workoutEndNanos = 0;
+        workoutStartedMillis = System.currentTimeMillis();
+        gps.reset();
+        if (mode == GS37ActivityEngine.Mode.RUNNING) {
+            String unavailable=gps.availability();
+            if (unavailable!=null) gps.fail(unavailable);
+            else if (!GS37StepService.enableWorkoutGps()) gps.fail("GPS foreground service unavailable");
+            else if (!gps.start()) GS37StepService.disableWorkoutGps();
+        }
         recordedRows = 0;
         recordStatus = "Not recording";
         if (record) {
@@ -154,10 +169,17 @@ final class GS37StepCounter {
         return true;
     }
 
-    void stopWorkout() {
+    void stopWorkout() { finishWorkout(false); }
+
+    private void finishWorkout(boolean interrupted) {
         if (!engine.isTraining()) return;
+        GS37ActivityEngine.Mode mode=engine.mode();
         engine.stop();
         workoutEndNanos = SystemClock.elapsedRealtimeNanos();
+        gps.stop();
+        if (mode == GS37ActivityEngine.Mode.RUNNING) GS37StepService.disableWorkoutGps();
+        history.add(mode,workoutStartedMillis,getWorkoutSeconds(),engine.count(),
+                mode == GS37ActivityEngine.Mode.RUNNING ? gps.metrics.distanceMeters() : Double.NaN,interrupted);
         if (recording != null) closeRecording("CSV saved: " + recordedRows + " samples");
         saveDaily();
         saveHero();
@@ -241,7 +263,7 @@ final class GS37StepCounter {
         idleStatus = reason;
         clearTransition();
         handler.removeCallbacks(saveTick);
-        stopWorkout();
+        finishWorkout(true);
         saveDaily();
         saveHero();
         if (manager != null && previous != null)
