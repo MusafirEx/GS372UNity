@@ -66,7 +66,8 @@ public final class HeroLauncherActivity extends Activity {
     private static final int EXPORT_CSV_REQUEST = 372;
     private GS37ActivityEngine.Mode selectedMode = GS37ActivityEngine.Mode.WALKING;
     private boolean recordRequested;
-    private TextView heroName, heroStatus, activitySteps, activityDetails, dailyStepsLabel, workoutHint;
+    private TextView heroName, heroStatus, homeSteps, activitySteps, activityDetails, dailyStepsLabel, workoutHint;
+    private HomeEnergyBar homeEnergyBar;
     private Button stepButton, exportButton, lessButton, moreButton;
     private Button modeButton;
     private RotaryMenuView rotaryMenu;
@@ -160,7 +161,8 @@ public final class HeroLauncherActivity extends Activity {
         }
         rotaryMenu = null;
         rotaryRemainder = 0;
-        heroName = heroStatus = activitySteps = activityDetails = dailyStepsLabel = workoutHint = null;
+        heroName = heroStatus = homeSteps = activitySteps = activityDetails = dailyStepsLabel = workoutHint = null;
+        homeEnergyBar = null;
         stepButton = exportButton = lessButton = moreButton = null;
         modeButton = null;
         recordCheck = null;
@@ -274,16 +276,19 @@ public final class HeroLauncherActivity extends Activity {
         clock.setFormat24Hour("HH:mm");
         clock.setTextColor(INK);
         clock.setTypeface(uiTheme.displayFont);
-        fitHomeText(clock, 12, 38, 1);
+        fitHomeText(clock, 10, 38, 1);
+        clock.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         home.addView(clock);
         batteryLabel = text("", 15, ACCENT, true);
         fitHomeText(batteryLabel, 8, 16, 1);
+        batteryLabel.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         home.addView(batteryLabel);
         TextClock date = new TextClock(this);
         date.setFormat12Hour("EEE, d MMM");
         date.setFormat24Hour("EEE, d MMM");
         date.setTextColor(MUTED);
         fitHomeText(date, 8, 14, 1);
+        date.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         home.addView(date);
         if (heroView.getParent() instanceof ViewGroup)
             ((ViewGroup)heroView.getParent()).removeView(heroView);
@@ -291,11 +296,18 @@ public final class HeroLauncherActivity extends Activity {
         heroView.setOnClickListener(v -> heroView.greet());
         heroName = text("", 22, INK, true);
         heroName.setTypeface(uiTheme.displayFont);
-        fitHomeText(heroName, 10, 22, 1);
+        fitHomeText(heroName, 8, 22, 1);
+        heroName.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         home.addView(heroName);
         heroStatus = text("", 14, MUTED, false);
-        fitHomeText(heroStatus, 8, 14, 2);
+        fitHomeText(heroStatus, 8, 14, 1);
         home.addView(heroStatus);
+        homeSteps = text("", 14, INK, true);
+        fitHomeText(homeSteps, 8, 15, 1);
+        homeSteps.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        home.addView(homeSteps);
+        homeEnergyBar = new HomeEnergyBar(this);
+        home.addView(homeEnergyBar);
         // Physical Back opens Apps; no redundant on-screen Apps button.
         heroView.setRunning(resumed);
         home.setRingRunning(resumed);
@@ -627,16 +639,16 @@ public final class HeroLauncherActivity extends Activity {
         int daily = stepCounter.getDailySteps();
         boolean workout = e.isTraining();
         GS37HeroProgress hero = stepCounter.getHero();
+        if (homeSteps != null) homeSteps.setText(daily + " steps");
         if (heroName != null) {
             if (hero == null) {
                 heroName.setText("Save unavailable");
-                if (heroStatus != null) heroStatus.setText(BuildConfig.PACK_ID + "\n" + daily + " steps");
+                if (heroStatus != null) heroStatus.setText(BuildConfig.PACK_ID);
+                if (homeEnergyBar != null) homeEnergyBar.setEnergy(0, 0);
             } else {
-                long next = hero.nextMilestone();
                 heroName.setText(hero.name());
-                if (heroStatus != null) heroStatus.setText(BuildConfig.PACK_ID + " • P" + hero.phase()
-                        + "\n" + hero.energy() + (next < 0 ? " energy" : "/" + next + " energy")
-                        + " | " + daily + " steps");
+                if (heroStatus != null) heroStatus.setText(BuildConfig.PACK_ID + " • P" + hero.phase());
+                if (homeEnergyBar != null) homeEnergyBar.setEnergy(hero.energy(), hero.nextMilestone());
                 heroView.setPhase(hero.phase());
             }
         }

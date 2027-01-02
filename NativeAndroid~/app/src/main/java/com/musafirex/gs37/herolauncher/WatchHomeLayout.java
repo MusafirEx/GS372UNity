@@ -11,12 +11,7 @@ import android.view.ViewGroup;
 
 /** Centered normalized safe zones. A round display uses its inscribed circular geometry. */
 final class WatchHomeLayout extends ViewGroup {
-    // clock, battery, date, sprite, hero name, status. No Apps button.
-    private static final float[][] ZONES = {
-        {.20f,.065f,.80f,.192f}, {.24f,.192f,.76f,.246f},
-        {.15f,.246f,.85f,.300f}, {.07f,.300f,.93f,.768f},
-        {.12f,.768f,.88f,.839f}, {.08f,.839f,.92f,.945f}
-    };
+    private static final float[][] ZONES = GS37HomeLayoutModel.ZONES;
     private final boolean round;
     private final Bitmap background;
     private final Bitmap[] homeRings;
@@ -112,8 +107,9 @@ final class WatchHomeLayout extends ViewGroup {
         } else backgroundBounds.setEmpty();
         // All three supplied 512px textures use the SAME square bounds: their
         // built-in transparent padding defines the relative layer sizes.
-        float centerX=w*.5f, centerY=y+ah*(ZONES[3][1]+ZONES[3][3])*.5f;
-        float diameter=Math.min(aw*.86f, ah*(ZONES[3][3]-ZONES[3][1])*.98f);
+        // Use the same geometric viewport center as the static FIT_CENTER background.
+        float centerX=GS37HomeLayoutModel.center(w), centerY=GS37HomeLayoutModel.center(h);
+        float diameter=GS37HomeLayoutModel.ringDiameter(aw, ah);
         ringBounds.set(centerX-diameter/2, centerY-diameter/2,
                 centerX+diameter/2, centerY+diameter/2);
         for(int i=0;i<getChildCount() && i<ZONES.length;i++) {

@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       publish_trial:
-        description: Publish gs001 v0.1.12 trial to GitHub Releases
+        description: Publish gs001 v0.1.13 trial to GitHub Releases
         type: boolean
         default: false
   push:
@@ -45,12 +45,14 @@ jobs:
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37HeroProgress.java \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37RotaryModel.java \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37HomeRingMotion.java \
-            tests/GS37HomeRingMotionTest.java tests/GS37RotaryModelTest.java tests/GS37StepEstimatorTest.java tests/GS37ActivityEngineTest.java tests/GS37HeroProgressTest.java
+            app/src/main/java/com/musafirex/gs37/herolauncher/GS37HomeLayoutModel.java \
+            tests/GS37HomeLayoutModelTest.java tests/GS37HomeRingMotionTest.java tests/GS37RotaryModelTest.java tests/GS37StepEstimatorTest.java tests/GS37ActivityEngineTest.java tests/GS37HeroProgressTest.java
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37StepEstimatorTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37ActivityEngineTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37HeroProgressTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37RotaryModelTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37HomeRingMotionTest
+          java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37HomeLayoutModelTest
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -109,10 +111,10 @@ jobs:
           set -euo pipefail
           mapfile -t apks < <(find apk -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          cp "${apks[0]}" GS37-gs001-v0.1.12.apk
+          cp "${apks[0]}" GS37-gs001-v0.1.13.apk
           python3 - <<'PY'
           import hashlib, zipfile
-          with zipfile.ZipFile('GS37-gs001-v0.1.12.apk') as apk:
+          with zipfile.ZipFile('GS37-gs001-v0.1.13.apk') as apk:
               names = apk.namelist()
               assert not any('Texture2D/' in name or 'dim086/' in name for name in names)
               assert 'gs001' in apk.read('assets/pack-info.txt').decode('utf-8')
@@ -139,7 +141,7 @@ jobs:
               assert 'Airstrike Regular' in apk.read('assets/ui/FONT-CREDITS.txt').decode('utf-8')
               print('One original pack; all twelve sprite frames and ten exact UI assets verified.')
           PY
-          gh release create native-v0.1.12-gs001-trial GS37-gs001-v0.1.12.apk \
+          gh release create native-v0.1.13-gs001-trial GS37-gs001-v0.1.13.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "GS37 GS001 trial v0.1.12" \
-            --notes "GS37 GS001: three supplied Home rotary layers (3 at +6 deg/s, 2 at -8 deg/s, 1 at +4 deg/s) replace the old Home ring. Static fit-center background (Red, Gold, Blue) selected and saved through Settings > Background. Default Red. Menu rotary track, Airstrike font, navigation, sprites, activity algorithms and gs001 save unchanged. Animation renders only while Home is visible/focused. Device visual testing pending. Debug signing may differ; do not uninstall to preserve existing data."
+            --title "GS37 GS001 trial v0.1.13" \
+            --notes "GS37 GS001: Home ring and sprite zone centered on the static background; clock upper left, battery/date upper right, hero name lower left, daily steps lower right, pack and phase centered, horizontal energy fill bar with live total/next milestone. Three ring speeds, background selection, Airstrike font, drawer, navigation, original sprites, activity algorithms and gs001 save unchanged. Physical display testing pending. Debug signing may differ; do not uninstall to preserve existing data."

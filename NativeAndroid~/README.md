@@ -1,11 +1,11 @@
-# GS37 HeroLauncher — Native Android 0.1.12
+# GS37 HeroLauncher — Native Android 0.1.13
 
 This is the native Android companion to the Unity package in this repository. It is a separate Java/Gradle application; it does not require Unity, Android Studio, AndroidX, or any game engine. Its source folder ends in `~` to keep native implementation files outside Unity's package asset import.
 
 ## Prototype features
 
 - Ordinary app launch and optional Android Home launcher registration (user chooses the default).
-- GS37 Home with selectable static background and three independently rotating transparent layers behind the original six-phase Scout, centered clock, battery, date and status. No on-screen Apps button; use short Back.
+- GS37 Home with selectable static background and three independently rotating transparent layers behind the original six-phase Scout, clock at upper left, battery/date at upper right, hero name at lower left, daily steps at lower right, and a centered horizontal energy bar below pack/phase. No on-screen Apps button; use short Back.
 - Reusable rotary menu for launchable installed apps, Settings and manual workout selection. Five visible icons, the supplied white rotary ring and fixed gold logo slot support continuous rotation through any number of entries. Apps, Settings, Workout and Home Background selectors use the same supplied digital background, with smaller selected-name text.
 - Hardware catalog through Android SensorManager (metadata) and automatic daily step estimates and manually started workouts that can run with the screen off.
 - Input test with app-visible key codes, scan codes and scroll-axis data; explicitly copy or clear.
@@ -69,7 +69,7 @@ Private progress is stored in `files/Heroes/gs001.dat` using AES-GCM with a sepa
 
 `gradle -Pgs37Pack=gs001 :app:assembleDebug` builds the sole current pack. The tagged trial prerelease can be published through the workflow. The original sprite files are in `app/src/packs/gs001/assets/hero/phase_XX/`.
 
-## GS37 UI skin (0.1.12)
+## GS37 UI skin (0.1.13)
 
 The shared launcher assets in `app/src/main/assets/ui/` are separate from `gs001` hero progression. The supplied images are bundled unchanged:
 
@@ -120,7 +120,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 The Unity UPM root and the native application have independent versions and build pipelines. Keep firmware findings consistent across implementations; do not copy physiological values from private diagnostic reports into the source tree.
 
-| Capability | Unity (root) | Native 0.1.12 |
+| Capability | Unity (root) | Native 0.1.13 |
 | --- | --- | --- |
 | Sensor IDs and scan | `Runtime/GS37SensorInfo.cs`, `GS37SensorManager.cs` | `GS37SensorCatalog.java` (metadata) |
 | HEART_RATE 65599, SPO2 65596, VP 65598 | `GS37Health.cs` | Constants/reference only; decoding and runtime sampling not ported yet |
@@ -152,3 +152,5 @@ See [root README](../README.md) for detailed sensor semantics and Unity APIs. Bu
 - 0.1.11: Replaced BIGMACCA with Airstrike Regular; preserved existing layout, ring speed, navigation, hero pack and save. Old font removed from active APK assets.
 
 - 0.1.12: Three independently rotating Home ring layers (+6, -8, +4°/s); static fit-center Red/Gold/Blue selectable backgrounds with saved UI preference. No changes to the drawer's ring, pack or save.
+
+- 0.1.13: Home ring and hero zone share the static background's geometric center. Clock moves to upper left, battery/date to upper right, hero name to lower left, steps to lower right. Centered pack/phase and horizontal energy fill bar (current energy / next milestone; full at final phase). Progression, save and navigation unchanged. Physical GS37 display verification pending.
