@@ -15,7 +15,8 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /** Per-pack private authenticated save. No export/import; never silently overwrite corrupt saves. */
 final class GS37HeroSave {
-    private static final String MAGIC = "GS37-HERO-1";
+    private static final String MAGIC = "GS37-HERO-2";
+    private static final String LEGACY_MAGIC = "GS37-HERO-1";
     private final String pack;
     private final String alias;
     private final AtomicFile file;
@@ -57,7 +58,9 @@ final class GS37HeroSave {
             return fresh;
         }
         try (DataInputStream in = new DataInputStream(stream)) {
-            if (!MAGIC.equals(in.readUTF())) throw new IOException("save format");
+            String format=in.readUTF();
+            boolean legacy=LEGACY_MAGIC.equals(format);
+            if(!legacy&&!MAGIC.equals(format))throw new IOException("save format");
             int ivSize = in.readUnsignedByte();
             if (ivSize != 12) throw new IOException("invalid IV");
             byte[] iv = new byte[ivSize];
@@ -73,9 +76,11 @@ final class GS37HeroSave {
             byte[] plain = cipher.doFinal(ciphertext);
             try (DataInputStream data = new DataInputStream(new ByteArrayInputStream(plain))) {
                 if (!pack.equals(data.readUTF())) throw new IOException("wrong pack");
-                long energy = data.readLong();
-                if (energy < 0 || data.read() != -1) throw new IOException("invalid hero data");
-                return new GS37HeroProgress(energy);
+                GS37HeroProgress hero;
+                if(legacy)hero=new GS37HeroProgress(data.readLong());
+                else hero=new GS37HeroProgress(data.readInt(),data.readLong(),data.readInt());
+                if(data.read()!=-1)throw new IOException("invalid hero data");
+                return hero;
             }
         }
     }
@@ -84,7 +89,9 @@ final class GS37HeroSave {
         ByteArrayOutputStream plain = new ByteArrayOutputStream();
         try (DataOutputStream data = new DataOutputStream(plain)) {
             data.writeUTF(pack);
+            data.writeInt(hero.phase());
             data.writeLong(hero.energy());
+            data.writeInt(hero.pendingMask());
         }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key(create));

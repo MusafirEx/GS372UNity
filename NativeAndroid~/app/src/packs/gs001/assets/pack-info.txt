@@ -1,4 +1,4 @@
 Pack ID: gs001
-Name: Mechanical Scout
-Original six-phase companion sprites (two idle frames each).
-No third-party game assets are included.
+Name: Pteromon evolution line
+User-provided six sprite atlases: Yolkmon, Fluffymon, Pteromon, Galemon, GrandGalemon, Zephagamon.
+Five user-provided portraits (phases 2–6). Missing baby animation cells use supplied fallback frames.

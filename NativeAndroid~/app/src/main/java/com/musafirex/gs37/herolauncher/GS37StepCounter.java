@@ -31,6 +31,8 @@ final class GS37StepCounter {
     private long workoutStartedMillis;
     private GS37HeroSave heroSave;
     private GS37HeroProgress hero;
+    private final GS37EvolutionSound evolutionSound;
+    private long lastStepMotionMs;
     private boolean heroDirty;
     private String heroSaveStatus = "Loading";
     private SensorEventListener activeListener;
@@ -52,6 +54,7 @@ final class GS37StepCounter {
 
     private GS37StepCounter(Context context) {
         this.context = context.getApplicationContext();
+        evolutionSound=new GS37EvolutionSound(this.context);
         manager = (SensorManager) this.context.getSystemService(Context.SENSOR_SERVICE);
         gps = new GS37GpsReader(this.context);
         history = new GS37WorkoutHistory(this.context);
@@ -90,6 +93,8 @@ final class GS37StepCounter {
     GS37GpsReader getGps() { return gps; }
     GS37WorkoutHistory getHistory() { return history; }
     GS37HeroProgress getHero() { return hero; }
+    boolean recentlyWalking(){return lastStepMotionMs>0 && SystemClock.elapsedRealtime()-lastStepMotionMs<1500;}
+    void finishPortrait(int phase){if(hero!=null&&hero.completePortrait(phase)){heroDirty=true;saveHero();}}
     String getHeroSaveStatus() { return heroSaveStatus; }
     private void saveHero() {
         if (hero == null || !heroDirty) return;
@@ -107,7 +112,7 @@ final class GS37StepCounter {
         hero.reward(steps, reps);
         heroDirty = true;
         heroSaveStatus = "Pending save";
-        if (hero.phase() != oldPhase) saveHero();
+        if (hero.phase() != oldPhase) {saveHero();evolutionSound.play();}
     }
     long getSamples() { return samples; }
     double getRate() { return rate; }
@@ -238,6 +243,7 @@ final class GS37StepCounter {
                     int before = engine.count();
                     int delta = engine.push(x,y,z,ns);
                     int reps = engine.isTraining() && !engine.mode().isSteps() ? Math.max(0, engine.count()-before) : 0;
+                    if(delta>0)lastStepMotionMs=SystemClock.elapsedRealtime();
                     rewardHero(delta, reps);
                     if (engine.isTraining()) writeSample(x,y,z,ns);
                 }

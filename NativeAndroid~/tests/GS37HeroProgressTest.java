@@ -1,25 +1,31 @@
 package com.musafirex.gs37.herolauncher;
-
 public final class GS37HeroProgressTest {
     private static int checks;
-    private static void check(boolean condition) { checks++; if(!condition) throw new AssertionError("check "+checks); }
-    public static void main(String[] args) {
+    private static void check(boolean c){checks++;if(!c)throw new AssertionError("check "+checks);}
+    public static void main(String[] args){
         GS37HeroProgress h=new GS37HeroProgress(0);
-        check(h.phase()==1 && h.energy()==0 && h.nextMilestone()==30);
-        h.reward(29,0); check(h.phase()==1);
-        h.reward(1,0); check(h.phase()==2 && h.energy()==30);
-        h.reward(0,35); check(h.phase()==3 && h.energy()==100);
-        h.reward(-2,-1); check(h.energy()==100);
-        h.reward(150,0); check(h.phase()==4);
-        h.reward(250,0); check(h.phase()==5);
-        h.reward(500,0); check(h.phase()==6 && h.nextMilestone()==-1);
-        check(new GS37HeroProgress(h.energy()).phase()==6);
-        GS37HeroProgress other = new GS37HeroProgress(0);
-        check(other.phase()==1 && h.phase()==6);
-        GS37HeroProgress huge=new GS37HeroProgress(Long.MAX_VALUE-1);
-        huge.reward(1000,1000); check(huge.energy()==Long.MAX_VALUE);
-        try {new GS37HeroProgress(-1); throw new AssertionError("negative accepted");}
-        catch(IllegalArgumentException expected){checks++;}
+        check(h.phase()==1&&h.energy()==0&&h.nextMilestone()==30&&h.pendingPortrait()==0);
+        h.reward(29,0);check(h.phase()==1&&h.energy()==29);
+        h.reward(1,0);check(h.phase()==2&&h.energy()==0&&h.nextMilestone()==100&&h.pendingPortrait()==2);
+        h.reward(0,50);check(h.phase()==3&&h.energy()==0&&h.pendingPortrait()==2);
+        check(h.completePortrait(2)&&h.pendingPortrait()==3);
+        check(!h.completePortrait(2));
+        h.reward(249,0);check(h.phase()==3&&h.energy()==249);
+        h.reward(10,0);check(h.phase()==4&&h.energy()==0);
+        h.reward(500,0);check(h.phase()==5&&h.nextMilestone()==5000&&h.energy()==0);
+        h.reward(4999,0);check(h.phase()==5&&h.energy()==4999);
+        h.reward(1,0);check(h.phase()==6&&h.nextMilestone()==-1&&h.energy()==0);
+        h.reward(Integer.MAX_VALUE,Integer.MAX_VALUE);check(h.phase()==6&&h.energy()==0);
+        GS37HeroProgress restored=new GS37HeroProgress(h.phase(),h.energy(),h.pendingMask());
+        check(restored.pendingPortrait()==3&&restored.completePortrait(3)&&restored.pendingPortrait()==4);
+        check(restored.completePortrait(4)&&restored.completePortrait(5)&&restored.completePortrait(6)&&restored.pendingPortrait()==0);
+        GS37HeroProgress old=new GS37HeroProgress(118);
+        check(old.phase()==3&&old.energy()==18&&old.pendingPortrait()==0&&old.nextMilestone()==250);
+        check(new GS37HeroProgress(1000).phase()==6&&new GS37HeroProgress(1000).energy()==0);
+        check(new GS37HeroProgress(0).phase()==1);
+        try{new GS37HeroProgress(3,250,0);throw new AssertionError("invalid energy");}catch(IllegalArgumentException expected){checks++;}
+        try{new GS37HeroProgress(2,0,1<<4);throw new AssertionError("future pending");}catch(IllegalArgumentException expected){checks++;}
+        try{new GS37HeroProgress(-1);throw new AssertionError("negative");}catch(IllegalArgumentException expected){checks++;}
         System.out.println("GS37HeroProgress: "+checks+" assertions passed");
     }
 }

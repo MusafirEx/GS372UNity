@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       publish_trial:
-        description: Publish gs001 v0.1.14 trial to GitHub Releases
+        description: Publish gs001 v0.1.15 trial to GitHub Releases
         type: boolean
         default: false
   push:
@@ -35,7 +35,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Test native step, activity, hero progression, rotary navigation and Home geometry, activity skin and GPS metrics (JVM)
+      - name: Test native step, activity, hero progression, rotary navigation and Home geometry, activity skin, GPS, sprite and Battle protocol (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/gs37-step-test"
           javac --release 8 -d "$RUNNER_TEMP/gs37-step-test" \
@@ -48,7 +48,9 @@ jobs:
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37HomeLayoutModel.java \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37ActivitySkin.java \
             app/src/main/java/com/musafirex/gs37/herolauncher/GS37GpsMetrics.java \
-            tests/GS37GpsMetricsTest.java tests/GS37ActivitySkinTest.java tests/GS37HomeLayoutModelTest.java tests/GS37HomeRingMotionTest.java tests/GS37RotaryModelTest.java tests/GS37StepEstimatorTest.java tests/GS37ActivityEngineTest.java tests/GS37HeroProgressTest.java
+            app/src/main/java/com/musafirex/gs37/herolauncher/GS37SpriteLayout.java \
+            app/src/main/java/com/musafirex/gs37/herolauncher/GS37BattleProtocol.java \
+            tests/GS37SpriteLayoutTest.java tests/GS37BattleProtocolTest.java tests/GS37GpsMetricsTest.java tests/GS37ActivitySkinTest.java tests/GS37HomeLayoutModelTest.java tests/GS37HomeRingMotionTest.java tests/GS37RotaryModelTest.java tests/GS37StepEstimatorTest.java tests/GS37ActivityEngineTest.java tests/GS37HeroProgressTest.java
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37StepEstimatorTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37ActivityEngineTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37HeroProgressTest
@@ -57,6 +59,8 @@ jobs:
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37HomeLayoutModelTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37GpsMetricsTest
           java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37ActivitySkinTest
+          java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37SpriteLayoutTest
+          java -cp "$RUNNER_TEMP/gs37-step-test" com.musafirex.gs37.herolauncher.GS37BattleProtocolTest
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -115,17 +119,19 @@ jobs:
           set -euo pipefail
           mapfile -t apks < <(find apk -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          cp "${apks[0]}" GS37-gs001-v0.1.14.apk
+          cp "${apks[0]}" GS37-gs001-v0.1.15.apk
           python3 - <<'PY'
           import hashlib, zipfile
-          with zipfile.ZipFile('GS37-gs001-v0.1.14.apk') as apk:
+          with zipfile.ZipFile('GS37-gs001-v0.1.15.apk') as apk:
               names = apk.namelist()
               assert not any('Texture2D/' in name or 'dim086/' in name for name in names)
               assert 'gs001' in apk.read('assets/pack-info.txt').decode('utf-8')
-              assert len([n for n in names if n.startswith('assets/hero/') and n.endswith('.png')]) == 12
+              assert len([n for n in names if n.startswith('assets/hero/') and n.endswith('.png')]) == 11
               for phase in range(1,7):
-                  for frame in range(2):
-                      assert f'assets/hero/phase_{phase:02d}/idle_{frame:03d}.png' in names
+                  assert f'assets/hero/phase_{phase:02d}/sheet.png' in names
+                  if phase>1:
+                      assert f'assets/hero/phase_{phase:02d}/portrait.png' in names
+              assert 'assets/audio/RECOVERY.ogg' in names
               expected = {
                   'assets/ui/home/rotary-3.webp': '3d2b685207761638372e0a035b2d062de8314e047c110dd4aff8e905c6bcbf65',
                   'assets/ui/home/rotary-1.webp': '51da36ca2f6cda851bd80cd87a1b626fe4dc3229115a0c49ce3fb20ea9b5f936',
@@ -143,15 +149,27 @@ jobs:
                   'assets/ui/activity/sit-up.webp': '72de07f43c1ce36b840dde1e0a3cea0dcbf67b0fd04cc8758ef411a709c05324',
                   'assets/ui/activity/squat.webp': 'b0abf3c499b3d9b3820776d78ad1972b6530524ba561e612ec78c77aaf0a0b20',
                   'assets/ui/activity/push-up.webp': 'd7d4a20c55253cdef93f5648d1a8c591394082de901e4919d0b478c17024e199',
+                  'assets/hero/phase_01/sheet.png': 'a465fd31502cd685e5e5210a4a72a6c93a1d7a30a57dabf03e6b5ebd5170e249',
+                  'assets/hero/phase_02/portrait.png': '0acf9231eb9f939546a639e24fb6aaa710fc6de541e24b0d04773879a6e4be67',
+                  'assets/hero/phase_02/sheet.png': '0202efe94a1e2fcc1d11d49c6fb4ab93a2ecdca80f7e68d32dc2eb26268f0902',
+                  'assets/hero/phase_03/portrait.png': 'accaca08cf2db427ca5443fcf73b00a38418f90ab71730ac8d467c4b625e226e',
+                  'assets/hero/phase_03/sheet.png': '6420951e75c8494f6ac6f2572eb8e94b4190e7d1cf1f8ca4f077b05c3d189779',
+                  'assets/hero/phase_04/portrait.png': '9a816763e479350c133d9699767ffdf47c1d525acf34cf1ddcd6b4ef1a09e769',
+                  'assets/hero/phase_04/sheet.png': '092a3ed0363138ce66dfb26632ec7131b8844aa3c676a4cb5f790da04741f9c9',
+                  'assets/hero/phase_05/portrait.png': 'cb29e3ff85902e1b15334870f2094c3af322e8c84d8d2c75327dd7cbc64da8e9',
+                  'assets/hero/phase_05/sheet.png': '7fa8b4ea99f1c02bc395a7476483db42730f861abbc84a4e05f6e9bbb187ac8f',
+                  'assets/hero/phase_06/portrait.png': '64f8ac7aa46c18b2ed9d074aa3eb04e3f777d5117fb915bce981e88ea23462ed',
+                  'assets/hero/phase_06/sheet.png': 'c05f47bcf05f2a64a9e3536cbded5d6af235b40e2e8307de99623cd20dd0caba',
+                  'assets/audio/RECOVERY.ogg': 'b2c92f07d53c59759289311ac4d07c513c17cf133eb385c0a5539bd876ae4a0b',
               }
               for path, sha in expected.items():
                   assert hashlib.sha256(apk.read(path)).hexdigest() == sha, path
               assert 'assets/ui/home.webp' not in names and 'assets/ui/settings.webp' not in names
               assert 'assets/ui/bigmacca.ttf' not in names and 'assets/ui/home-ring.webp' not in names
               assert 'Airstrike Regular' in apk.read('assets/ui/FONT-CREDITS.txt').decode('utf-8')
-              print('One original pack; all twelve sprite frames and sixteen exact UI assets verified.')
+              print('One gs001 pack; six atlases, five portraits, evolution audio and sixteen exact UI assets verified.')
           PY
-          gh release create native-v0.1.14-gs001-trial GS37-gs001-v0.1.14.apk \
+          gh release create native-v0.1.15-gs001-trial GS37-gs001-v0.1.15.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "GS37 GS001 trial v0.1.14" \
-            --notes "GS37 GS001: six Activity cover backgrounds, physical Back for Activity/History/GPS pages, GPS Diagnostic and manually started Running GPS distance/current and average pace/current speed, local history for up to 100 sessions. Native GPS only; no step-length fallback or cloud. Black solid layer behind the Home static background; existing Home rings, save and activity count unchanged. Phone companion planned, not included. Device GPS/display testing pending. Debug signing may differ; do not uninstall to preserve existing data."
+            --title "GS37 GS001 trial v0.1.15" \
+            --notes "GS37 GS001: replacement supplied six-phase Pteromon sprite pack, phase-local Energy reset (30/100/250/500/5000), migration preserves old phase, one-shot RECOVERY.ogg, deferred fullscreen evolution portrait pan. Offline QR Show/Read and RFCOMM link/Ready diagnostic prototype; combat rules pending. GPS and daily activity unchanged. Actual watch display/audio/camera/Bluetooth testing pending. Do not downgrade or uninstall after new save format is written; debug signing may differ."

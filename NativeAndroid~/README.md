@@ -1,17 +1,17 @@
-# GS37 HeroLauncher — Native Android 0.1.14
+# GS37 HeroLauncher — Native Android 0.1.15
 
 This is the native Android companion to the Unity package in this repository. It is a separate Java/Gradle application; it does not require Unity, Android Studio, AndroidX, or any game engine. Its source folder ends in `~` to keep native implementation files outside Unity's package asset import.
 
 ## Prototype features
 
 - Ordinary app launch and optional Android Home launcher registration (user chooses the default).
-- GS37 Home with selectable static background and three independently rotating transparent layers behind the original six-phase Scout, clock at upper left, battery/date at upper right, hero name at lower left, daily steps at lower right, and a centered horizontal energy bar below pack/phase. No on-screen Apps button; use short Back.
+- GS37 Home with selectable static background and three independently rotating transparent layers behind the supplied six-phase Pteromon evolution line, clock at upper left, battery/date at upper right, hero name at lower left, daily steps at lower right, and a centered horizontal energy bar below pack/phase. No on-screen Apps button; use short Back.
 - Reusable rotary menu for launchable installed apps, Settings and manual workout selection. Five visible icons, the supplied white rotary ring and fixed gold logo slot support continuous rotation through any number of entries. Apps, Settings, Workout and Home Background selectors use the same supplied digital background, with smaller selected-name text.
 - Hardware catalog through Android SensorManager (metadata) and automatic daily step estimates and manually started workouts that can run with the screen off.
 - Input test with app-visible key codes, scan codes and scroll-axis data; explicitly copy or clear.
 - No INTERNET permission, automatic upload, forced default launcher, root, or USB requirement. Daily steps run automatically after the launcher is first opened and permission requirements are met; workouts require explicit Start/Stop.
 
-The original hero has six distinct visual forms, not a completed RPG or battle system. Each pack has its own transparent sprite assets under `app/src/packs/<pack-id>/assets/hero/phase_XX/`. Up to 24 decoded frames are used and large images are downsampled. The animation requests about 12 FPS only while the Home view is visible and focused.
+The current hero has six visual forms from user-supplied sprite sheets. Each phase has its own 4×3 transparent atlas under `app/src/packs/<pack-id>/assets/hero/phase_XX/`. Home advances two-frame animations every 250 ms only while visible and focused.
 
 ## Physical controls (GS37)
 
@@ -61,13 +61,13 @@ Build regression tests include synthetic stationary/noise, walking and running c
 
 Implementation: `GS37StepService.java`, `GS37BootReceiver.java`, `GS37StepCounter.java`, `GS37ActivityEngine.java`, `GS37StepEstimator.java`, `GS37RepEstimator.java`. No VitalWear code, firmware, DIM assets, or Wear OS libraries are imported.
 
-## GS001 original companion trial (0.1.12)
+## GS001 evolution pack (0.1.15)
 
-Only the original gs001 (Mechanical Scout) trial pack is enabled, sharing the application ID from previous releases. The build includes six original visually distinct companion forms with two idle frames apiece. It does not bundle the repository's third-party Texture2D folder or official evolution charts. The original trial progression uses 1 energy per newly confirmed step and 2 per non-step workout rep. Milestones are 0, 30, 100, 250, 500 and 1,000 energy. No battle system is implemented yet.
+The existing gs001 pack ID and application ID are retained; at the owner's request the previous Mechanical Scout artwork is replaced by the six supplied sprite sheets. The build includes only this pack, not the repository Texture2D folder or other evolution lines. Each confirmed step earns 1 energy and each non-step workout rep earns 2 energy. Phase-local targets are 30, 100, 250, 500 and 5,000; reaching a target resets the next phase energy to zero (excess in the triggering update is discarded). Ultimate is MAX.
 
 Private progress is stored in `files/Heroes/gs001.dat` using AES-GCM with a separate Android Keystore key and authenticated pack ID. Global daily counts remain separate. The prior dim086 trial save is not read, migrated, or deleted by the GS001 version; it starts fresh. Reinstall with matching pack, app data and signing identity to resume that pack. No import/export is provided. The app does not overwrite unreadable saves; a status is displayed in Activity diagnostics. Abrupt process death can lose pending unsaved energy (normally flushed every five seconds, on phase change and on orderly stop). The GS37 firmware's Keystore must be tested. App updates with identical signing identity preserve saves; uninstall/clear data deletes them.
 
-`gradle -Pgs37Pack=gs001 :app:assembleDebug` builds the sole current pack. The tagged trial prerelease can be published through the workflow. The original sprite files are in `app/src/packs/gs001/assets/hero/phase_XX/`.
+`gradle -Pgs37Pack=gs001 :app:assembleDebug` builds the sole current pack. The tagged trial prerelease can be published through the workflow. The replacement atlases and portraits are in `app/src/packs/gs001/assets/hero/phase_XX/`.
 
 ## GS37 UI skin (0.1.13)
 
@@ -120,7 +120,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 The Unity UPM root and the native application have independent versions and build pipelines. Keep firmware findings consistent across implementations; do not copy physiological values from private diagnostic reports into the source tree.
 
-| Capability | Unity (root) | Native 0.1.14 |
+| Capability | Unity (root) | Native 0.1.15 |
 | --- | --- | --- |
 | Sensor IDs and scan | `Runtime/GS37SensorInfo.cs`, `GS37SensorManager.cs` | `GS37SensorCatalog.java` (metadata) |
 | HEART_RATE 65599, SPO2 65596, VP 65598 | `GS37Health.cs` | Constants/reference only; decoding and runtime sampling not ported yet |
@@ -164,3 +164,19 @@ Activity uses six supplied cover/crop backgrounds with preserved aspect ratio: W
 - Running GPS is owned by the existing foreground tracking service; Android 10+ promotes location service type only on visible manual Start. Location subscription stops on workout Stop, notification Stop or service shutdown. Daily steps still run without requesting GPS at boot. No background-location permission or INTERNET permission is introduced.
 - Workout history: private newest-first history of up to 100 manually stopped/orderedly interrupted sessions across all modes. Saves date, duration, count, interruption marker and GPS distance if available; running shows derived average pace and speed. No coordinates stored. Abrupt process death may lose unfinished workouts. No migration of earlier workout records (previously process-local). Pack and encrypted evolution save remain independent.
 - Future phone companion: optional first-party app for user-authorized pairing and workout summary synchronization. Not included in this release; no MiwiTracker cloud or third-party API integration.
+
+## Evolution, portrait and Bluetooth QR link (0.1.15)
+
+| Phase | Character | Energy to next phase |
+|---|---|---:|
+| 1 | Yolkmon | 30 |
+| 2 | Fluffymon | 100 |
+| 3 | Pteromon | 250 |
+| 4 | Galemon | 500 |
+| 5 | GrandGalemon | 5000 |
+| 6 | Zephagamon | MAX |
+
+- GS001 encrypted save keeps the same path, key alias and pack authentication. Legacy cumulative saves are read as their old phase plus progress above the old phase threshold. The new encrypted format records phase, phase energy and pending portrait mask; already unlocked phases are not revoked and migration does not trigger sound. After writing the new save, older APK versions cannot read it; do not downgrade or uninstall.
+- Atlas order: Idle 1/2, Walk 1/2; Run 1/2, Training 1/2; Happy, Sleep, Attack 1/2. Chromakey removes supplied green/magenta backgrounds. Baby I/II have only Idle 1/2, Walk 1, Happy and Sleep; missing animations reuse supplied frames, not recreated art. Idle/walk/run/training respond to confirmed walking or manual workout mode; tapping hero plays Happy. Sleep and Attack frames are reserved for future state and combat logic. Fluffymon was supplied as lossy WebP, so chromakey edges may be imperfect.
+- Each actual evolution plays the supplied RECOVERY.ogg once from service-owned progression. No display wake or sound on loading saves. When Home is visible, unlocked and focused, a pending evolution portrait fills width and pans from top to bottom over 3 seconds; when the screen is off, only audio plays (subject to Android media volume). Pending phases are queued in order in the encrypted save; short Back skips the current portrait. If interrupted, it restarts when Home is visible. No portrait for phase 1 was supplied or needed for normal evolution.
+- Settings > Battle: Show QR requests temporary Classic Bluetooth discoverability, publishes an ephemeral UUID/token and opens a secure RFCOMM listener. Read QR requests camera/nearby permissions, decodes the invitation, searches for matching Host name, and lets the player select it. Android may prompt for pairing. Both devices verify the session token, exchange pack/phase and Ready messages. No remote save data, stats, combat rules or rewards yet. Back closes the connection. QR is local; no Internet permission. Hardware > Bluetooth diagnostic checks exposed adapter/features and attempts RFCOMM listener creation. Camera, discovery, pairing, actual two-watch links and screen-off audio must be tested on GS37.

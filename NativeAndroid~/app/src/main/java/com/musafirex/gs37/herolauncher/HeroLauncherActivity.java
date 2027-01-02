@@ -2,6 +2,8 @@ package com.musafirex.gs37.herolauncher;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.KeyguardManager;
+import android.os.PowerManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -55,9 +57,11 @@ public final class HeroLauncherActivity extends Activity {
     private static final int INK = 0xFFE8F5F4;
     private static final int MUTED = 0xFF9FBBC5;
     private static final int ACCENT = 0xFF55C9CF;
-    private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT, ACTIVITY, WORKOUTS, HERO, DISPLAY, ABOUT, BACKGROUNDS, GPS, HISTORY }
+    private enum Page { HOME, APPS, SETTINGS, HARDWARE, INPUT, ACTIVITY, WORKOUTS, HERO, DISPLAY, ABOUT, BACKGROUNDS, GPS, HISTORY, EVOLUTION }
     private Page page = Page.HOME;
     private HeroView heroView;
+    private GS37EvolutionPortrait portraitView;
+    private int portraitPhase;
     private WatchHomeLayout homeLayout;
     private static final String UI_PREFS = "gs37_ui";
     private static final String HOME_BACKGROUND = "home_background";
@@ -129,12 +133,14 @@ public final class HeroLauncherActivity extends Activity {
             if (homeLayout != null) homeLayout.setRingRunning(true);
             restartBatteryRefresh();
         }
+        if(portraitView!=null)portraitView.setRunning(true);
         ensureDailyTracking(false);
         restartStepRefresh();
     }
 
     @Override protected void onPause() {
         resumed = false;
+        if(portraitView!=null)portraitView.setRunning(false);
         diagnosticGps.stop(); // standalone test only; Running remains service-owned
         heroView.setRunning(false);
         if (homeLayout != null) homeLayout.setRingRunning(false);
@@ -146,6 +152,7 @@ public final class HeroLauncherActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if(portraitView!=null)portraitView.setRunning(false);
         diagnosticGps.stop();
         heroView.setRunning(false);
         if (homeLayout != null) homeLayout.setRingRunning(false);
@@ -160,6 +167,7 @@ public final class HeroLauncherActivity extends Activity {
 
     private LinearLayout root(Page next) {
         Page pageBeforeRoot = page;
+        if(portraitView!=null){portraitView.setRunning(false);portraitView=null;portraitPhase=0;}
         if (pageBeforeRoot == Page.GPS && next != Page.GPS) diagnosticGps.stop();
         page = next;
         heroView.setRunning(false);
@@ -189,9 +197,9 @@ public final class HeroLauncherActivity extends Activity {
         else if (next == Page.ACTIVITY) root.setBackground(uiTheme.activityBackground(selectedMode));
         else if (next == Page.HISTORY || next == Page.GPS)
             root.setBackground(uiTheme.activityBackground(GS37ActivityEngine.Mode.WALKING));
-        else if (next == Page.HOME) root.setBackgroundColor(0xFF000000);
+        else if (next == Page.HOME || next == Page.EVOLUTION) root.setBackgroundColor(0xFF000000);
         else root.setBackgroundColor(BG);
-        if (next == Page.HOME || next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS || next == Page.BACKGROUNDS) {
+        if (next == Page.HOME || next == Page.EVOLUTION || next == Page.APPS || next == Page.SETTINGS || next == Page.WORKOUTS || next == Page.BACKGROUNDS) {
             root.setPadding(0, 0, 0, 0);
         } else if (getResources().getConfiguration().isScreenRound()) {
             int inset = Math.round(Math.min(getResources().getDisplayMetrics().widthPixels,
@@ -283,6 +291,32 @@ public final class HeroLauncherActivity extends Activity {
         scroll.addView(contents);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         return contents;
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused && resumed && page==Page.HOME)maybeShowEvolution();
+    }
+
+    private void maybeShowEvolution(){
+        if(!resumed||page!=Page.HOME||!hasWindowFocus())return;
+        PowerManager power=(PowerManager)getSystemService(Context.POWER_SERVICE);
+        KeyguardManager lock=(KeyguardManager)getSystemService(Context.KEYGUARD_SERVICE);
+        if((power!=null&&!power.isInteractive())||(lock!=null&&lock.isKeyguardLocked()))return;
+        GS37HeroProgress hero=stepCounter.getHero();
+        int pending=hero==null?0:hero.pendingPortrait();
+        if(pending==0)return;
+        LinearLayout root=root(Page.EVOLUTION);
+        portraitPhase=pending;
+        portraitView=new GS37EvolutionPortrait(this,pending,()->{
+            if(page==Page.EVOLUTION&&portraitPhase==pending&&resumed&&hasWindowFocus()){
+                stepCounter.finishPortrait(pending);
+                // Post the next Home and allow another pending portrait to begin only when visible.
+                handler.post(()->{if(page==Page.EVOLUTION&&portraitPhase==pending)showHome();});
+            }
+        });
+        root.addView(portraitView,new LinearLayout.LayoutParams(-1,0,1));
+        portraitView.setRunning(resumed);
     }
 
     private void fitHomeText(TextView label, int min, int max, int lines) {
@@ -444,6 +478,7 @@ public final class HeroLauncherActivity extends Activity {
         List<RotaryMenuView.Entry> entries = new ArrayList<>();
         entries.add(menuEntry("Activity", android.R.drawable.ic_menu_directions, this::showActivity));
         entries.add(menuEntry("Hero", android.R.drawable.ic_menu_myplaces, this::showHeroDetails));
+        entries.add(menuEntry("Battle", android.R.drawable.ic_menu_share, () -> startActivity(new Intent(this,GS37BattleActivity.class))));
         entries.add(menuEntry("Display", android.R.drawable.ic_menu_view, this::showDisplay));
         entries.add(menuEntry("Background", android.R.drawable.ic_menu_gallery, this::showBackgroundPicker));
         entries.add(menuEntry("Hardware", android.R.drawable.ic_menu_manage, this::showHardware));
@@ -786,6 +821,12 @@ public final class HeroLauncherActivity extends Activity {
                 if (heroStatus != null) heroStatus.setText(BuildConfig.PACK_ID + " • P" + hero.phase());
                 if (homeEnergyBar != null) homeEnergyBar.setEnergy(hero.energy(), hero.nextMilestone());
                 heroView.setPhase(hero.phase());
+                GS37SpriteLayout.State anim=GS37SpriteLayout.State.IDLE;
+                if(workout){
+                    anim=e.mode()==GS37ActivityEngine.Mode.WALKING?GS37SpriteLayout.State.WALK:
+                            e.mode()==GS37ActivityEngine.Mode.RUNNING?GS37SpriteLayout.State.RUN:GS37SpriteLayout.State.TRAINING;
+                }else if(stepCounter.recentlyWalking())anim=GS37SpriteLayout.State.WALK;
+                heroView.setState(anim);
             }
         }
         if (dailyStepsLabel != null) dailyStepsLabel.setText("Today: " + daily + " steps");
@@ -817,6 +858,7 @@ public final class HeroLauncherActivity extends Activity {
         if (lessButton != null) lessButton.setEnabled(!workout && selectedMode.isSteps());
         if (moreButton != null) moreButton.setEnabled(!workout && selectedMode.isSteps());
         if (activityDetails != null) activityDetails.setText(stepSummary() + "\nPack: " + BuildConfig.PACK_ID + "\nHero save: " + stepCounter.getHeroSaveStatus());
+        if(page==Page.HOME)maybeShowEvolution();
     }
 
     private void restartStepRefresh() {
@@ -831,6 +873,7 @@ public final class HeroLauncherActivity extends Activity {
         LinearLayout body = scrollContent(root);
         String description = GS37SensorCatalog.describe(this);
         fullButton(body, "GPS diagnostic", this::showGpsDiagnostic);
+        fullButton(body, "Bluetooth diagnostic", () -> startActivity(new Intent(this,GS37BattleActivity.class).putExtra("diagnostic",true)));
         fullButton(body, "Copy sensor list", () -> copy(description));
         body.addView(text(description, 16, INK, false));
     }
@@ -942,7 +985,10 @@ public final class HeroLauncherActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (page == Page.INPUT) record("Android Back navigation callback");
-        if (page == Page.GPS) {
+        if(page==Page.EVOLUTION){
+            stepCounter.finishPortrait(portraitPhase);
+            showHome();
+        } else if (page == Page.GPS) {
             showHardware();
         } else if (page == Page.WORKOUTS || page == Page.HISTORY) {
             showActivity();

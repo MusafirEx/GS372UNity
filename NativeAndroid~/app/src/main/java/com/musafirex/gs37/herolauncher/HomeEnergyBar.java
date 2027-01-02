@@ -24,7 +24,7 @@ final class HomeEnergyBar extends View {
 
     void setEnergy(long current, long target) {
         float fill = GS37HomeLayoutModel.energyFill(current, target);
-        String nextLabel = target < 0 ? current + " energy (MAX)"
+        String nextLabel = target < 0 ? "MAX"
                 : target == 0 ? "Energy unavailable" : current + "/" + target + " energy";
         if (fill == fraction && label.equals(nextLabel)) return;
         fraction = fill;

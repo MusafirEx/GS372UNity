@@ -2,9 +2,9 @@ plugins {
     id 'com.android.application'
 }
 
-// One original content pack per build. Other pack IDs may be enabled after adding their own content.
+// One user-supplied content pack per build. Other pack IDs may be enabled after adding their own content.
 def packId = providers.gradleProperty("gs37Pack").getOrElse("gs001")
-if (packId != "gs001") throw new GradleException("Only gs001 trial content is implemented")
+if (packId != "gs001") throw new GradleException("Only gs001 is implemented")
 android {
     namespace 'com.musafirex.gs37.herolauncher'
     compileSdk 35
@@ -14,8 +14,8 @@ android {
         applicationId 'com.musafirex.gs37.herolauncher'
         minSdk 27
         targetSdk 35
-        versionCode 15
-        versionName '0.1.14'
+        versionCode 16
+        versionName '0.1.15'
         buildConfigField 'String', 'PACK_ID', '"' + packId + '"'
     }
 
@@ -46,3 +46,6 @@ android {
         }
     }
 }
+
+// QR generation and camera decoding only; no networking dependency.
+dependencies { implementation 'com.google.zxing:core:3.5.3' }

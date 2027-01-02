@@ -5,151 +5,64 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.SystemClock;
 import android.view.View;
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
+import java.util.Locale;
 
-/** Lightweight idle renderer. Replacing hero/idle_000.png, etc. needs no engine. */
+/** Draws exact source frames without regenerating missing cells. */
 final class HeroView extends View {
-    private final Paint paint = new Paint();
-    private final RectF dest = new RectF();
-    private final List<Bitmap> frames = new ArrayList<>();
+    private final Paint paint=new Paint();
+    private final RectF dest=new RectF();
+    private final Rect src=new Rect();
+    private Bitmap atlas;
+    private int phase=1;
     private boolean running;
-    private int phase = 1;
-    void setPhase(int value) {
-        int next = Math.max(1, Math.min(6, value));
-        if (next != phase) { phase = next; loadFrames(); invalidate(); }
+    private GS37SpriteLayout.State state=GS37SpriteLayout.State.IDLE;
+    private long happyUntil, stateStart=SystemClock.uptimeMillis();
+    private static final long INTERVAL_MS=250;
+    HeroView(Context c){super(c);setContentDescription("Hero, tap to greet");setFocusable(true);loadAtlas();}
+    void setPhase(int next){
+        next=Math.max(1,Math.min(6,next));
+        if(next!=phase){phase=next;loadAtlas();invalidate();}
     }
-    private long waveUntil;
-    private static final int INTERVAL_MS = 250; // lightweight two-frame idle animation
-
-    HeroView(Context context) {
-        super(context);
-        setContentDescription("Hero, tap to greet");
-        setFocusable(true);
-        loadFrames();
+    void setState(GS37SpriteLayout.State next){
+        if(next!=state){state=next;stateStart=SystemClock.uptimeMillis();invalidate();}
     }
-
-    private void loadFrames() {
-        // Decode only the selected phase from this build pack. Retire old phase bitmaps.
-        for (Bitmap frame : frames) frame.recycle();
-        frames.clear();
-        try {
-            String folder = String.format(java.util.Locale.ROOT, "hero/phase_%02d", phase);
-            String[] names = getContext().getAssets().list(folder);
-            if (names == null || names.length == 0) {
-                folder = "hero"; // optional original generic fallback
-                names = getContext().getAssets().list(folder);
-            }
-            if (names == null) return;
-            Arrays.sort(names);
-            for (String name : names) {
-                if (frames.size() >= 24 || !name.matches("idle_[0-9]+\\.png")) continue;
-                String path = folder + "/" + name;
-                BitmapFactory.Options bounds = new BitmapFactory.Options();
-                bounds.inJustDecodeBounds = true;
-                try (InputStream input = getContext().getAssets().open(path)) {
-                    BitmapFactory.decodeStream(input, null, bounds);
-                }
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) continue;
-                BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inSampleSize = 1;
-                while (Math.max(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 256)
-                    options.inSampleSize *= 2;
-                try (InputStream input = getContext().getAssets().open(path)) {
-                    Bitmap frame = BitmapFactory.decodeStream(input, null, options);
-                    if (frame != null) frames.add(frame);
-                }
-            }
-        } catch (Exception ignored) {
-            // Built-in original placeholder remains usable without any external assets.
+    private void loadAtlas(){
+        if(atlas!=null){atlas.recycle();atlas=null;}
+        try(InputStream in=getContext().getAssets().open(String.format(Locale.ROOT,"hero/phase_%02d/sheet.png",phase))){
+            BitmapFactory.Options opts=new BitmapFactory.Options();opts.inScaled=false;
+            Bitmap image=BitmapFactory.decodeStream(in,null,opts);
+            if(image!=null&&image.getWidth()==GS37SpriteLayout.WIDTH&&image.getHeight()==GS37SpriteLayout.HEIGHT)atlas=image;
+            else if(image!=null)image.recycle();
+        }catch(Exception ignored){}
+    }
+    void setRunning(boolean active){running=active;if(active)invalidate();}
+    void greet(){happyUntil=SystemClock.uptimeMillis()+900;invalidate();}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&running)invalidate();}
+    @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);if(visibility==VISIBLE&&running)invalidate();}
+    @Override protected void onDraw(Canvas c){
+        super.onDraw(c);
+        if(getWidth()<=0||getHeight()<=0)return;
+        long now=SystemClock.uptimeMillis();
+        GS37SpriteLayout.State displayed=now<happyUntil?GS37SpriteLayout.State.HAPPY:state;
+        int[] frames=GS37SpriteLayout.frames(displayed,phase);
+        int frame=frames[(int)((Math.max(0,now-stateStart)/INTERVAL_MS)%frames.length)];
+        if(!GS37SpriteLayout.available(phase,frame))frame=0;
+        float scale=Math.min(getWidth()*.83f/GS37SpriteLayout.CELL_W,getHeight()*.95f/GS37SpriteLayout.CELL_H);
+        float w=GS37SpriteLayout.CELL_W*scale,h=GS37SpriteLayout.CELL_H*scale;
+        dest.set((getWidth()-w)/2f,(getHeight()-h)/2f,(getWidth()+w)/2f,(getHeight()+h)/2f);
+        if(atlas!=null){
+            int x=GS37SpriteLayout.x(frame),y=GS37SpriteLayout.y(frame);
+            src.set(x,y,x+GS37SpriteLayout.CELL_W,y+GS37SpriteLayout.CELL_H);
+            paint.setFilterBitmap(false);c.drawBitmap(atlas,src,dest,paint);
+        }else{
+            paint.setColor(0xff55c9cf);paint.setTextSize(Math.max(10,getHeight()*.10f));paint.setTextAlign(Paint.Align.CENTER);
+            c.drawText(GS37HeroProgress.nameOf(phase),getWidth()/2f,getHeight()/2f,paint);
         }
-    }
-
-    void setRunning(boolean active) {
-        running = active;
-        if (active) invalidate();
-    }
-
-    void greet() {
-        waveUntil = SystemClock.uptimeMillis() + 700;
-        invalidate();
-    }
-
-    @Override public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && running) invalidate();
-    }
-
-    @Override protected void onWindowVisibilityChanged(int visibility) {
-        super.onWindowVisibilityChanged(visibility);
-        if (visibility == VISIBLE && running) invalidate();
-    }
-
-    @Override protected void onDraw(Canvas canvas) {
-        super.onDraw(canvas);
-        long now = SystemClock.uptimeMillis();
-        float scale = Math.min(getWidth() / 160f, getHeight() / 150f);
-        if (scale <= 0) return;
-        canvas.save();
-        canvas.translate((getWidth() - 160 * scale) / 2, (getHeight() - 150 * scale) / 2);
-        canvas.scale(scale, scale);
-        paint.setAntiAlias(true);
-        paint.setColor(0x88000000);
-        canvas.drawOval(37, 125, 123, 139, paint);
-        if (!frames.isEmpty()) {
-            Bitmap frame = frames.get((int)((now / INTERVAL_MS) % frames.size()));
-            float fit = Math.min(128f / frame.getWidth(), 128f / frame.getHeight());
-            float w = frame.getWidth() * fit, h = frame.getHeight() * fit;
-            dest.set(80 - w / 2, 134 - h, 80 + w / 2, 134);
-            paint.setFilterBitmap(false); // preserve pixel-art edges
-            canvas.drawBitmap(frame, null, dest, paint);
-        } else {
-            float bob = (float)Math.sin(now / 360.0) * 2.5f;
-            canvas.translate(0, bob);
-            drawPlaceholder(canvas, now < waveUntil);
-        }
-        canvas.restore();
-        if (running && isShown() && getWindowVisibility() == VISIBLE && hasWindowFocus())
-            postInvalidateDelayed(INTERVAL_MS);
-    }
-
-    private void rectangle(Canvas c, int color, float l, float t, float r, float b) {
-        paint.setColor(color);
-        c.drawRect(l, t, r, b, paint);
-    }
-
-    private void drawPlaceholder(Canvas c, boolean greeting) {
-        // Original simple geometric scout character; intentionally a replaceable design placeholder.
-        paint.setAntiAlias(false);
-        int outline = 0xFF091522;
-        int[] colors = {0xFF465F73, 0xFF258B9D, 0xFF2586C8, 0xFF695DC2, 0xFFBA7630, 0xFFBB9A31};
-        int teal = colors[phase-1], light = 0xFFDDFFF2;
-        rectangle(c, outline, 47, 20, 113, 75);
-        rectangle(c, teal, 51, 24, 109, 70);
-        rectangle(c, light, 61, 28, 99, 37);
-        rectangle(c, outline, 57, 40, 103, 61);
-        rectangle(c, light, 63, 45, 75, 50);
-        rectangle(c, light, 85, 45, 97, 50);
-        rectangle(c, outline, 58, 72, 102, 113);
-        rectangle(c, teal, 62, 76, 98, 109);
-        rectangle(c, light, 73, 82, 87, 96);
-        rectangle(c, outline, 42, 78, 57, 106);
-        rectangle(c, teal, 46, 82, 54, 102);
-        if (greeting) {
-            rectangle(c, outline, 103, 59, 119, 86);
-            rectangle(c, teal, 107, 63, 115, 82);
-        } else {
-            rectangle(c, outline, 103, 78, 119, 106);
-            rectangle(c, teal, 107, 82, 115, 102);
-        }
-        rectangle(c, outline, 58, 110, 77, 132);
-        rectangle(c, teal, 62, 113, 73, 127);
-        rectangle(c, outline, 83, 110, 102, 132);
-        rectangle(c, teal, 87, 113, 98, 127);
+        if(running&&isShown()&&getWindowVisibility()==VISIBLE&&hasWindowFocus())postInvalidateDelayed(INTERVAL_MS);
     }
 }
